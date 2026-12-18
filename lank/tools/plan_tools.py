@@ -78,11 +78,14 @@ def step_done(step_id: int, summary: str = "") -> str:
 
 
 def ask_user(question: str, options: Optional[List[str]] = None) -> str:
-    """向用户提问并获取回答（信息收集步骤用）"""
+    """向用户提问并获取回答（经 AgentLoop 的可插拔 Interaction 层）"""
     loop = get_current_loop()
-    if loop is None or loop.callbacks is None or loop.callbacks.on_ask_user is None:
+    if loop is None:
         return "（无法向用户提问：当前环境不支持交互）"
-    return loop.callbacks.on_ask_user(question, options or [])
+    interaction = getattr(loop, "interaction", None)
+    if interaction is None:
+        return "（无法向用户提问：当前环境不支持交互）"
+    return interaction.ask_user(question, options or [])
 
 
 def submit_review(
@@ -134,6 +137,8 @@ register_tool(
     ],
     category="plan",
     danger_level=0,
+    terminal=True,  # 计划已提交，无需再请求一轮模型回复
+    untrusted_output=False,
 )
 
 register_tool(
@@ -143,6 +148,8 @@ register_tool(
     parameters=[],
     category="plan",
     danger_level=0,
+    untrusted_output=False,
+    readonly=True,
 )
 
 register_tool(
@@ -155,6 +162,8 @@ register_tool(
     ],
     category="plan",
     danger_level=0,
+    terminal=True,  # 步骤已登记完成，工具循环即时收尾
+    untrusted_output=False,
 )
 
 register_tool(
@@ -167,6 +176,7 @@ register_tool(
     ],
     category="question",
     danger_level=0,
+    untrusted_output=False,
 )
 
 register_tool(
@@ -181,4 +191,6 @@ register_tool(
     ],
     category="plan",
     danger_level=0,
+    terminal=True,  # 审核判定已提交，无需追加请求
+    untrusted_output=False,
 )

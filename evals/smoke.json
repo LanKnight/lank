@@ -1,0 +1,31 @@
+{
+  "name": "smoke",
+  "description": "最小冒烟评测集：文件创建、数值计算落盘、脚本运行产物（覆盖文件/内容/命令三类断言）",
+  "tasks": [
+    {
+      "id": "hello_file",
+      "prompt": "请在当前工作目录创建文件 hello.txt，内容包含一行 Hello LANK。完成后即可交付。",
+      "assertions": [
+        {"type": "file_exists", "path": "hello.txt", "non_empty": true},
+        {"type": "file_contains", "path": "hello.txt", "text": "Hello LANK"}
+      ]
+    },
+    {
+      "id": "calc_result",
+      "prompt": "请计算 123 * 456 的结果，并把结果写入当前工作目录的 result.txt（文件中包含最终数字即可）。",
+      "assertions": [
+        {"type": "file_exists", "path": "result.txt", "non_empty": true},
+        {"type": "file_contains", "path": "result.txt", "text": "56088"}
+      ]
+    },
+    {
+      "id": "script_output",
+      "prompt": "请在当前工作目录创建 add.py（计算并打印 2+3 的结果），运行它并把运行输出保存到 output.txt。完成后交付。",
+      "assertions": [
+        {"type": "file_exists", "path": "add.py"},
+        {"type": "command", "command": ["{python}", "add.py"], "expect_exit_code": 0, "expect_stdout_contains": "5"},
+        {"type": "file_contains", "path": "output.txt", "text": "5"}
+      ]
+    }
+  ]
+}

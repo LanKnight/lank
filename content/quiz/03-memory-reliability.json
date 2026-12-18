@@ -1,0 +1,188 @@
+[
+  {
+    "id": "qm-001",
+    "concept": "memory",
+    "difficulty": "basic",
+    "type": "qa",
+    "question": "Agent 的记忆一般怎么分层？lank 的四层记忆分别对应什么？",
+    "answer": "常见分层：工作记忆（当前任务/对话内的上下文）、情景记忆（历史会话摘要）、语义记忆（事实、偏好、用户画像）、程序性记忆（可复用流程/步骤模式）。lank 对应：工作记忆是每步紧凑上下文，情景记忆是 summaries.json，语义记忆是 facts.json + profile.json，程序性记忆是 procedures.json。",
+    "key_points": [
+      "工作/情景/语义/程序性",
+      "lank summaries.json",
+      "lank facts.json + profile.json",
+      "lank procedures.json"
+    ],
+    "code_refs": ["lank/memory/store.py", "lank/agent/loop.py"],
+    "source_ids": ["hello-agents", "csdn-agent-qa"],
+    "tags": ["memory"]
+  },
+  {
+    "id": "qm-002",
+    "concept": "memory",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "长期记忆系统需要考虑哪些环节？写入、检索、更新、遗忘分别怎么做？",
+    "answer": "写入上不要每轮都存，容易膨胀且充满噪声，较稳的是会话结束后异步抽取/总结，只保留值得长期记住的事实与偏好；检索按相关性×新鲜度×重要性打分取 top_k，结构化偏好固定注入，非结构化内容走关键词/向量/混合检索；更新时做近似去重合并，冲突按来源与时间处理；遗忘靠容量上限、低价值清理与过期策略。",
+    "key_points": [
+      "写入：会后异步抽取，避免噪声",
+      "检索：相关性×新鲜度×重要性",
+      "更新：去重合并、来源与时间",
+      "遗忘：容量上限、清理、过期"
+    ],
+    "code_refs": [
+      "lank/memory/extractor.py",
+      "lank/memory/summarizer.py",
+      "lank/memory/retriever.py",
+      "lank/memory/forget.py"
+    ],
+    "source_ids": ["yupi-ai-route", "hello-agents", "csdn-agent-qa"],
+    "tags": ["memory"]
+  },
+  {
+    "id": "qm-003",
+    "concept": "memory",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "为什么用户明确说过的偏好，不建议只靠向量检索来记住？",
+    "answer": "向量检索是按相似度阈值召回，不保证一定命中；用户的稳定偏好（如“回答尽量简短”）如果丢一次，模型就会表现得完全没有记住。更稳的做法是结构化存储（键值或事实表）并在每次系统提示中固定注入。向量检索更适合非结构化的历史文档与案例。",
+    "key_points": [
+      "向量召回不保证命中",
+      "显式偏好应结构化存储 + 固定注入",
+      "向量适合非结构化历史/文档"
+    ],
+    "code_refs": ["lank/memory/store.py", "lank/memory/retriever.py"],
+    "source_ids": ["csdn-agent-qa", "hello-agents"],
+    "tags": ["memory", "retrieval"]
+  },
+  {
+    "id": "qm-004",
+    "concept": "memory",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "记忆检索的评分通常怎么设计？关键词检索、向量检索和混合检索各有什么特点？",
+    "answer": "常见做法是综合评分：相关性、新鲜度、重要性分别乘权重再排序（lank 默认 0.4/0.3/0.3），按 top_k 注入并限制总字符数。关键词检索精确、可解释但不懂同义表达；向量检索能召回语义相近内容但可能不精确；混合检索结合两者，必要时再加 rerank 提升质量，向量不可用时能降级到关键词路径。lank 把每条候选的 rel/kw/sem/fresh/imp 分量放进 explain，可用 `lank memory explain <查询>` 查看并写入 trace 的 memory_retrieve 事件。",
+    "key_points": [
+      "相关性×新鲜度×重要性加权",
+      "关键词精确可解释",
+      "向量语义召回",
+      "混合 + rerank，异常可降级",
+      "lank explain_retrieval / memory explain / memory_retrieve 事件"
+    ],
+    "code_refs": ["lank/memory/retriever.py", "lank/memory/vector.py", "lank/memory_cli.py"],
+    "source_ids": ["hello-agents", "yupi-ai-route"],
+    "tags": ["memory", "retrieval", "vector"]
+  },
+  {
+    "id": "qm-005",
+    "concept": "memory",
+    "difficulty": "basic",
+    "type": "qa",
+    "question": "为什么记忆注入必须设置上限？lank 防“token 炸弹”有哪些措施？",
+    "answer": "长期记忆会持续增长，如果不设上限，每轮注入可能越来越长，最终把上下文预算吃光、成本失控。lank 的护栏包括：记忆注入总字符上限 memory_max_inject_chars、画像条数上限 memory_profile_top_k、检索条数 memory_top_k；单步上下文预算 max_step_context_chars；工具/命令输出截断；规划历史字符预算 planner_history_chars；按阶段裁剪工具 schema。",
+    "key_points": [
+      "记忆持续增长会吃掉上下文",
+      "memory_max_inject_chars / top_k 上限",
+      "上下文护栏与输出截断",
+      "阶段裁剪工具 schema"
+    ],
+    "code_refs": [
+      "lank/memory/retriever.py",
+      "lank/ai_client.py",
+      "lank/agent/planner.py",
+      "lank/agent/toolset.py"
+    ],
+    "source_ids": ["hello-agents", "yupi-ai-route"],
+    "tags": ["memory", "context"]
+  },
+  {
+    "id": "qm-006",
+    "concept": "reliability-security",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "流式响应中为什么容易统计不到 token 用量？应该怎么处理？",
+    "answer": "流式 chunk 默认不带 usage，只有显式传 stream_options={\"include_usage\": true} 时，供应商才会在末尾 chunk 携带用量。若遇到不支持该参数的兼容供应商，会返回 400，需要去掉该参数降级重试一次。lank 在 _accumulate_stream 里读取末尾 chunk 的 usage 并增量落盘，保证 /stats 可观测。",
+    "key_points": [
+      "流式默认不带 usage",
+      "stream_options.include_usage = true",
+      "不支持时去掉参数降级重试",
+      "从末尾 chunk 读取并增量落盘"
+    ],
+    "code_refs": ["lank/ai_client.py", "lank/utils.py"],
+    "source_ids": ["yupi-ai-route"],
+    "tags": ["api", "reliability", "cost"]
+  },
+  {
+    "id": "qm-007",
+    "concept": "reliability-security",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "调用大模型 API 时，哪些错误应该重试，哪些不应该？重试策略要注意什么？",
+    "answer": "只重试可恢复错误：429 限流、5xx 服务端错误、连接失败、超时，用指数退避并限制最大次数；不应该重试确定性失败：400 参数错误、401 认证失败、403、404 等。lank 将 429/连接/5xx/超时列为可重试，认证失败直接抛出；400 在流式 stream_options 场景下降级去掉参数重试一次。",
+    "key_points": [
+      "可重试：429/5xx/连接/超时",
+      "不重试：400/401/403/404",
+      "指数退避 + 次数上限",
+      "认证失败快速失败"
+    ],
+    "code_refs": ["lank/ai_client.py"],
+    "source_ids": ["yupi-ai-route"],
+    "tags": ["api", "reliability"]
+  },
+  {
+    "id": "qm-008",
+    "concept": "reliability-security",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "长任务 Agent 如何做断点恢复？lank 目前做到哪一步、还缺什么？",
+    "answer": "断点恢复需要把计划、步骤状态、已产出文件、run 标识和检查点持久化，重启后能加载并从第一个未完成/受阻步骤继续，且写操作工具要可幂等重放。lank 已实现：每步/审核后写 `~/.lank/runs/<run_id>.state.json`，预算超限等中止标记为 paused；`lank resume <run_id>` 生成新 run 接续（跳过规划/计划确认，只执行 PENDING 步骤并继续审核），旧 run 标记 resumed。限制：恢复的是 Agent 步骤状态，工具自身幂等元数据仍需补充。",
+    "key_points": [
+      "持久化计划/步骤状态/检查点",
+      "重启后从未完成步骤继续",
+      "写操作需幂等",
+      "lank：checkpoint.py + lank resume + 新 run 接续"
+    ],
+    "code_refs": ["lank/agent/checkpoint.py", "lank/agent/loop.py", "lank/resume_cli.py"],
+    "source_ids": ["yupi-ai-route", "hello-agents"],
+    "tags": ["reliability", "checkpoint"]
+  },
+  {
+    "id": "qm-009",
+    "concept": "reliability-security",
+    "difficulty": "advanced",
+    "type": "qa",
+    "question": "为什么 Agent 的工具写操作要保证幂等？工程上怎么做？",
+    "answer": "模型可能因为超时、重试或重复规划而多次发起同一个写操作；如果没有幂等保护，会重复创建、重复扣款或重复写文件。做法包括：为一次操作生成幂等键并缓存结果；先查后写；写入做内容校验与覆盖语义；本地文件使用原子写（临时文件 + 替换）。lank 已实现：工具元数据 `readonly` / `idempotent` / `retryable`；只有只读或幂等且 `retryable=True` 的工具才会自动重试，非幂等写工具即使标记 retryable 也不自动重试；`idempotent=True` 且非只读工具的成功结果按 `sha256(工具名+工作目录+规范化参数)` 缓存（`tool_idempotency_enabled`、`tool_idempotency_ttl=300`、缓存上限 256），重复调用直接返回缓存并写 trace `tool_idempotent_hit`，不重复副作用；只读工具不缓存防过期读；`write_to_file` 相同内容覆盖、`kb_ingest` 同 `doc_id` 覆盖视为幂等。边界：缓存仅进程内 TTL，不跨进程持久化，无业务显式幂等键存储。",
+    "key_points": [
+      "模型可能重复触发同一写操作",
+      "幂等键/结果缓存 + 先查后写/覆盖语义",
+      "lank：readonly/idempotent/retryable 限制自动重试；幂等工具结果缓存 + tool_idempotent_hit trace",
+      "边界：进程内 TTL 缓存，不跨进程；只读不缓存"
+    ],
+    "code_refs": ["lank/tools/__init__.py", "lank/tools/file_ops.py", "lank/utils.py"],
+    "source_ids": ["yupi-ai-route", "hello-agents"],
+    "tags": ["reliability", "tool-calling"]
+  },
+  {
+    "id": "qm-010",
+    "concept": "reliability-security",
+    "difficulty": "advanced",
+    "type": "qa",
+    "question": "Agent 的安全防护通常要考虑哪些层次？lank 现有实现与缺口是什么？",
+    "answer": "常见层次：权限最小化、危险命令黑名单、白名单前缀与 shell 元字符校验、确认门 fail-closed、工作区路径沙箱、工具参数与输出校验、密钥/错误信息脱敏、提示词注入防护、任务级预算与审计。lank 已有：黑名单/白名单校验、确认门 fail-closed、工作区沙箱（`workspace_sandbox` + `workspace_allow_outside`，越界写 trace `sandbox_denied`）、外部内容不可信标记与提示词安全声明（`untrusted_output` / `untrusted_output_markers`）、审批 trace 与任务级 token/时间预算（`run_max_tokens` / `run_timeout_seconds`，超限写 `run_aborted`）、工具容错元数据（`timeout / retryable / readonly / idempotent`）与结构化错误（`ToolErrorInfo` code/message/hint，trace 记 `error_code / attempts / tool_retry`）。缺口：通用幂等键/结果缓存、熔断/限流配额、`execute_command` 无 shell 级隔离（需 OS/容器）、MCP 仅 stdio Tools（HTTP/Resources 未接入）。",
+    "key_points": [
+      "最小权限、黑名单、白名单校验",
+      "确认门 fail-closed",
+      "路径沙箱、不可信标记、脱敏审计",
+      "lank 已有沙箱/注入标记/审批 trace/任务预算/MCP stdio/工具容错元数据与结构化错误；缺口：通用幂等键、熔断限流、shell 隔离、MCP HTTP/Resources"
+    ],
+    "code_refs": [
+      "lank/tools/__init__.py",
+      "lank/tools/errors.py",
+      "lank/tools/file_ops.py",
+      "lank/agent/untrusted.py",
+      "lank/agent/budget.py"
+    ],
+    "source_ids": ["yupi-ai-route", "ms-agents-beginners"],
+    "tags": ["security", "reliability"]
+  }
+]

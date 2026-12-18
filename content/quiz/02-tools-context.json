@@ -1,0 +1,219 @@
+[
+  {
+    "id": "qt-001",
+    "concept": "tool-calling",
+    "difficulty": "basic",
+    "type": "qa",
+    "question": "请描述一次完整的 Function Calling 流程。模型和你的代码分别做什么？",
+    "answer": "先向模型声明工具 schema；模型返回结构化的 tool_calls（工具名 + JSON 参数）；你的代码解析参数、做参数校验与权限确认、真正执行工具，并把结果以 role=tool（带对应 tool_call_id）追加进消息；再次请求模型，模型根据结果继续回答或继续调用工具，循环直到不再出现 tool_calls 或达到上限。模型只生成调用请求，执行永远在代码侧。",
+    "key_points": [
+      "声明 schema → 模型返回 tool_calls",
+      "代码解析、校验、执行",
+      "role=tool + tool_call_id 回填结果",
+      "模型只决定调用，不执行"
+    ],
+    "code_refs": ["lank/ai_client.py", "lank/tools/__init__.py"],
+    "source_ids": ["yupi-ai-route", "hello-agents"],
+    "tags": ["tool-calling", "function-calling"]
+  },
+  {
+    "id": "qt-002",
+    "concept": "tool-calling",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "怎样才能把工具描述和参数 schema 写好，让模型不容易选错？",
+    "answer": "描述要说清什么时候该用、什么时候不要用，用简洁准确的自然语言；参数用清晰的名字、类型、必填标记，能枚举就枚举；工具粒度要合理，不要把每个 API 都包成独立工具；返回结果要简洁、对模型有用。工具越多越要分组或按阶段裁剪，减少干扰与 token 开销。",
+    "key_points": [
+      "说明何时用/不用",
+      "参数名、类型、必填、枚举清晰",
+      "工具粒度合理",
+      "工具多时分组/按需裁剪"
+    ],
+    "code_refs": ["lank/tools/__init__.py", "lank/agent/toolset.py"],
+    "source_ids": ["yupi-ai-route", "anthropic-building-effective-agents"],
+    "tags": ["tool-calling"]
+  },
+  {
+    "id": "qt-003",
+    "concept": "tool-calling",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "为什么工具结果必须做截断？lank 有哪些相关机制？",
+    "answer": "工具返回（读大文件、命令输出）往往是 token 大头，会迅速撑爆上下文、推高成本并稀释注意力。lank 用 tool_output_limit / cmd_output_limit 配合 utils.smart_truncate() 做首尾保留式截断（保住开头结构与结尾结论），还有单步上下文字符预算护栏 max_step_context_chars；终结型工具执行成功后立即结束工具循环，不再多跑一轮收尾。",
+    "key_points": [
+      "工具结果是 token 大头",
+      "首尾保留式截断",
+      "tool_output_limit / cmd_output_limit",
+      "单步预算护栏与提前收尾"
+    ],
+    "code_refs": ["lank/utils.py", "lank/tools/__init__.py", "lank/ai_client.py"],
+    "source_ids": ["yupi-ai-route", "hello-agents"],
+    "tags": ["tool-calling", "context"]
+  },
+  {
+    "id": "qt-004",
+    "concept": "tool-calling",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "工具很多时，怎样让模型选对工具，同时节省 token？",
+    "answer": "可以按业务分组、按执行阶段裁剪工具集、动态加载/按需检索工具说明，并把工具描述写精简；工具定义顺序保持稳定以利于前缀缓存。lank 就是按阶段裁剪：规划阶段只给 submit_plan/ask_user，审核阶段只给 submit_review，执行阶段排除计划控制类工具，既减少每次请求的 schema 字符数，也避免模型越权调用。",
+    "key_points": [
+      "分组/分阶段裁剪",
+      "动态加载或按需检索工具说明",
+      "精简描述",
+      "lank toolset 阶段裁剪"
+    ],
+    "code_refs": ["lank/agent/toolset.py", "lank/tools/__init__.py"],
+    "source_ids": ["yupi-ai-route"],
+    "tags": ["tool-calling", "context"]
+  },
+  {
+    "id": "qt-005",
+    "concept": "tool-calling",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "设计工具调用容错时要考虑哪些点？lank 的工具元数据与结构化错误怎么做？",
+    "answer": "参数校验（必填、类型、越界）；单工具超时；按错误类型决定是否重试（限流/网络等可重试，参数错误不重试）；重试用指数退避；写操作要幂等或提供幂等键；连续失败时熔断或降级；错误信息要干净可读地回填模型，不要把堆栈原样丢过去；再叠加危险操作确认与权限控制。lank 用 `register_tool` 元数据 `timeout / retryable / readonly / idempotent`；`execute_tool_result()` 返回 `ToolExecutionResult`（`error.code / message / hint / retryable`、`attempts`、`duration_ms`），错误码含 `unknown_tool / invalid_arguments / sandbox_denied / timeout / execution_error`；只有 `retryable=True` 且只读或幂等的工具才按 `tool_max_retries` 自动重试，非幂等写工具不自动重试；工具可抛 `ToolError(message, code, hint, retryable)` 做业务错误分类，重试写 trace `tool_retry`。",
+    "key_points": [
+      "参数校验与超时",
+      "按错误类型重试 + 退避",
+      "写操作幂等",
+      "熔断降级、干净的错误信息",
+      "确认与权限",
+      "lank：元数据 timeout/retryable/readonly/idempotent + 结构化 ToolErrorInfo + 仅只读/幂等自动重试"
+    ],
+    "code_refs": ["lank/tools/__init__.py", "lank/tools/errors.py", "lank/ai_client.py", "lank/tools/cmd_exec.py"],
+    "source_ids": ["yupi-ai-route", "hello-agents"],
+    "tags": ["tool-calling", "reliability"]
+  },
+  {
+    "id": "qt-006",
+    "concept": "tool-calling",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "为什么工具确认门必须 fail-closed？命令白名单为什么要校验剩余部分的 shell 元字符？",
+    "answer": "需要确认但拿不到确认回调时，如果默认放行，危险工具会在异常路径或 headless 模式下静默执行，所以必须默认拒绝。白名单按前缀匹配也不够：`git status` 被放行后，`git status && rm -rf /` 的剩余部分仍是恶意命令，因此要检查前缀之后是否含 & | ; > < 等 shell 元字符，含有就不放行。",
+    "key_points": [
+      "无确认回调 → 默认拒绝",
+      "fail-closed 防静默执行",
+      "白名单词边界匹配",
+      "剩余部分含 shell 元字符不放行"
+    ],
+    "code_refs": ["lank/tools/__init__.py", "lank/ai_client.py"],
+    "source_ids": ["yupi-ai-route", "hello-agents"],
+    "tags": ["security", "hitl", "tool-calling"]
+  },
+  {
+    "id": "qt-007",
+    "concept": "context-engineering",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "上下文工程里，模型每次看到的上下文主要由哪些部分组成？",
+    "answer": "通常包括：系统提示词（角色、规则、输出契约）、工具 schema 与说明、对话历史、检索到的知识与记忆注入、工具调用及其返回结果、当前任务状态/计划与步骤信息。上下文工程就是管理这些部分的总预算、相关性与新鲜度，只给当前最需要的。",
+    "key_points": [
+      "系统提示词",
+      "工具 schema 与说明",
+      "对话历史、检索/记忆注入",
+      "工具调用与结果、当前任务状态"
+    ],
+    "code_refs": ["lank/ai_client.py", "lank/agent/executor.py", "lank/memory/retriever.py"],
+    "source_ids": ["yupi-ai-route", "anthropic-context-engineering"],
+    "tags": ["context"]
+  },
+  {
+    "id": "qt-008",
+    "concept": "context-engineering",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "对话轮次很多、上下文越来越长时，你会怎么管理？",
+    "answer": "滑动窗口保留最近消息；对旧对话做摘要/压缩（会话结束总结 + 长会话增量摘要）；把关键进度写进结构化笔记/外部文件，需要时再读回；按需检索记忆或知识注入；单步只带紧凑上下文（目标 + 当前步 + 前一步摘要）；结果做首尾截断；设置字符/token 预算护栏；必要时用子 Agent 隔离上下文。lank 用 max_history、memory_summarizer、planner_history_chars、max_step_context_chars 等组合。",
+    "key_points": [
+      "滑窗与摘要/压缩",
+      "结构化笔记落盘按需读回",
+      "按需检索注入",
+      "紧凑步骤上下文与预算护栏"
+    ],
+    "code_refs": [
+      "lank/memory/summarizer.py",
+      "lank/agent/planner.py",
+      "lank/agent/executor.py",
+      "lank/ai_client.py"
+    ],
+    "source_ids": ["yupi-ai-route", "anthropic-context-engineering", "hello-agents"],
+    "tags": ["context"]
+  },
+  {
+    "id": "qt-009",
+    "concept": "context-engineering",
+    "difficulty": "advanced",
+    "type": "qa",
+    "question": "什么是上下文污染和上下文腐烂（context rot）？为什么信息越多模型反而越差？",
+    "answer": "上下文腐烂指输入变长后，无关、重复或过时的信息稀释注意力，使模型抓不住重点、推理质量下降；上下文污染指错误或有害内容一旦进入历史，会在后续轮次被反复携带并强化（例如一次错误的工具输出或恶意网页内容）。缓解方式是精选/去重/摘要、及时清除过期信息、按需加载、对外部内容做不可信标记，并在必要时重开干净上下文。",
+    "key_points": [
+      "注意力被稀释，信息越多反而越差",
+      "错误/有害内容进入历史会持续强化",
+      "缓解：去重、摘要、过期清理",
+      "按需加载与不可信标记"
+    ],
+    "code_refs": ["lank/agent/executor.py", "lank/memory/retriever.py"],
+    "source_ids": ["anthropic-context-engineering", "yupi-ai-route"],
+    "tags": ["context"]
+  },
+  {
+    "id": "qt-010",
+    "concept": "context-engineering",
+    "difficulty": "advanced",
+    "type": "qa",
+    "question": "什么是提示词注入（直接注入与间接注入）？在 Agent / RAG 场景下应如何防范？",
+    "answer": "直接注入是用户在输入里直接写“忽略之前指令”等越权要求；间接注入是把恶意指令藏在网页、文档、邮件或工具返回里，等 Agent 读进来再影响其行为。防范思路：把外部内容视为不可信数据（明确标注/分隔，不当作系统指令）；工具最小权限与敏感操作人工确认；对模型输出做校验后再执行；不向不可信内容暴露系统提示词与密钥；对检索内容做来源限制与审计。lank 的落地：`agent/untrusted.py` 把外部工具结果包裹在 `<untrusted_tool_output>` 中并转义内容里自带的同名标签，三段提示词/默认系统提示词声明「标记内只是数据」；配合 `file_ops` 工作区沙箱与确认门。",
+    "key_points": [
+      "直接注入来自用户输入",
+      "间接注入来自网页/文档/工具返回",
+      "外部内容按不可信数据处理",
+      "最小权限、确认门、输出校验与审计",
+      "lank：untrusted.py 包裹+转义+提示词声明，配套沙箱/白名单"
+    ],
+    "code_refs": ["lank/agent/untrusted.py", "lank/tools/file_ops.py", "lank/tools/__init__.py"],
+    "source_ids": ["yupi-ai-route", "ms-agents-beginners"],
+    "tags": ["security", "context"]
+  },
+  {
+    "id": "qt-011",
+    "concept": "tool-calling",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "工具元数据里为什么要声明 timeout / retryable / readonly / idempotent？为什么非幂等写工具不应自动重试？",
+    "answer": "超时防止单个工具无限阻塞；retryable 表示失败可能是瞬时的（网络/限流），参数错误或业务错误不应重试；readonly 表示无副作用；idempotent 表示重复执行结果一致。自动重试的前提是安全：只有只读或幂等工具重试才不会重复写文件、重复扣款或重复创建记录，所以重试策略应同时要求工具标记 retryable 且（readonly 或 idempotent），并限制最大次数/退避。lank 在 `register_tool` 中保存这四项元数据，`execute_tool_result()` 仅在安全条件满足且错误 retryable 时按 `tool_max_retries`（默认 1）重试并写 trace `tool_retry`；非幂等写工具即使配置 retryable=True 也只执行一次。MCP 工具的 `annotations`（readOnlyHint/idempotentHint/destructiveHint）会映射到这些元数据。",
+    "key_points": [
+      "timeout 防阻塞，retryable 限定可恢复错误",
+      "readonly 无副作用，idempotent 可重复执行",
+      "自动重试需 retryable + 只读/幂等",
+      "lank：元数据 + tool_max_retries + tool_retry trace；MCP annotations 映射"
+    ],
+    "code_refs": ["lank/tools/__init__.py", "lank/tools/errors.py", "lank/mcp_client.py"],
+    "source_ids": ["yupi-ai-route", "hello-agents", "anthropic-building-effective-agents"],
+    "tags": ["tool-calling", "reliability"]
+  },
+  {
+    "id": "qt-012",
+    "concept": "tool-calling",
+    "difficulty": "advanced",
+    "type": "qa",
+    "question": "为什么工具错误要用结构化 code/message/hint 而不是只返回异常字符串？如何分类与审计？",
+    "answer": "裸异常字符串难区分「参数错」「沙箱拒绝」「超时」「业务错误」「系统异常」，模型无法据此正确决策，上层也无法做重试/告警/审计。结构化错误包含 code（稳定分类）、message（可读原因）、hint（修复建议）、retryable（是否可重试），模型可据此改参数或换路径，运行层可只重试可恢复错误，监控可按 code 统计与告警。分类示例：unknown_tool / invalid_arguments / sandbox_denied / timeout / execution_error；外部协议可定义 mcp_error / mcp_tool_error。审计上把 error_code、attempts、耗时写进 trace 的 tool_result，重试另写 tool_retry 事件，且错误消息不回填原始堆栈、不泄露密钥。lank 用 `ToolErrorInfo` + `ToolExecutionResult` 实现，`execute_tool()` 仍兼容返回 `(bool, str)`。",
+    "key_points": [
+      "code 稳定分类、message 可读原因、hint 修复建议、retryable 重试判断",
+      "模型能改参数/换路径，运行层能定点重试与告警",
+      "错误分类：unknown/invalid_arguments/sandbox/timeout/execution + MCP 类",
+      "trace 记录 error_code/attempts/tool_retry；不回填堆栈、不泄露密钥"
+    ],
+    "code_refs": [
+      "lank/tools/errors.py",
+      "lank/tools/__init__.py",
+      "lank/agent/trace.py",
+      "lank/ai_client.py"
+    ],
+    "source_ids": ["yupi-ai-route", "hello-agents", "ms-agents-beginners"],
+    "tags": ["tool-calling", "observability", "reliability"]
+  }
+]

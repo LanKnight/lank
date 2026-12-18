@@ -1,0 +1,216 @@
+[
+  {
+    "id": "qe-001",
+    "concept": "evaluation-observability",
+    "difficulty": "basic",
+    "type": "qa",
+    "question": "为什么评估一个 Agent 比评估单次 LLM 回答更难？应该关注哪些指标？",
+    "answer": "Agent 是多步执行、带状态与工具副作用的过程，同一任务两次运行路径都可能不同，而且结果影响真实环境。除了最终结果，还要看过程指标：任务成功率/交付达标率、工具选择与参数准确率、步骤/轮次效率、失败恢复率、延迟、token 成本、安全违规等。",
+    "key_points": [
+      "多步、非确定性、工具副作用",
+      "结果指标：任务成功率",
+      "过程指标：工具准确率、效率、恢复",
+      "成本与安全指标"
+    ],
+    "code_refs": ["lank/agent/types.py", "lank/runner.py"],
+    "source_ids": ["hello-agents-interview", "yupi-ai-route"],
+    "tags": ["evaluation"]
+  },
+  {
+    "id": "qe-002",
+    "concept": "evaluation-observability",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "什么是 LLM-as-a-Judge？它有哪些常见偏差，如何缓解？",
+    "answer": "用强语言模型按量规评估另一个模型的输出或对多个候选排序。常见偏差：位置偏差（偏爱前/后出现的答案）、长度偏差（偏爱更长回答）、自我偏好（偏爱同族模型输出）。缓解方式：写清评分量规、匿名/交换顺序成对比较、多票聚合、提供参考答案、抽样人工校准。",
+    "key_points": [
+      "强模型按量规打分/排序",
+      "位置、长度、自我偏好偏差",
+      "量规、换序、多票、参考答案、人工校准"
+    ],
+    "code_refs": [],
+    "source_ids": ["hello-agents-interview", "hello-agents"],
+    "tags": ["evaluation"]
+  },
+  {
+    "id": "qe-003",
+    "concept": "evaluation-observability",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "你会如何为一个 Agent 设计离线评测与回归流程？",
+    "answer": "先固定一批有代表性的任务集（fixtures），每个任务配可自动检查的断言：产物文件存在/非空、内容包含关键段落、命令退出码与 stdout、状态字段等；每次改提示词或换模型都跑同一套并对比任务成功率、工具调用准确率、延迟与 token 成本；小步迭代先用小套件快速验证，再跑全量回归。lank 已实现 lank eval：任务在独立工作区运行完整 AgentLoop，支持 file_exists/file_contains/file_not_contains/command 断言，输出通过率与成本并自动与上次报告对比。",
+    "key_points": [
+      "固定任务集 + 可自动断言",
+      "对比通过率/准确率/延迟/token",
+      "回归与金轨迹",
+      "lank eval：eval_runner.py + evals/smoke.json"
+    ],
+    "code_refs": ["lank/eval_runner.py", "lank/eval_cli.py", "evals/smoke.json"],
+    "source_ids": ["yupi-ai-route", "hello-agents"],
+    "tags": ["evaluation"]
+  },
+  {
+    "id": "qe-004",
+    "concept": "evaluation-observability",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "Agent 的可观测 trace 应该记录什么？它和普通 logging 有什么区别？",
+    "answer": "trace 以一次任务（run_id）为单位，逐条记录带时间戳的结构化事件：阶段切换、计划生成与确认、步骤开始/结束、工具调用（名称、参数摘要、结果摘要、耗时）、审批事件、审核判定、token 增量与最终结束。它和 logging 的区别是：日志面向人读的文本、零散；trace 字段固定、按 run 聚合，能回放、统计并直接驱动网页时间轴。lank 已用 agent/trace.py 落盘 ~/.lank/runs/<run_id>.jsonl 并通过 lank runs list/show 回放。",
+    "key_points": [
+      "run_id + 结构化事件 + 时间戳",
+      "阶段/计划/步骤/工具/审批/审核/用量",
+      "可回放、可统计、可驱动前端",
+      "lank：agent/trace.py + lank runs list/show"
+    ],
+    "code_refs": ["lank/agent/trace.py", "lank/runs_cli.py", "lank/agent/loop.py", "lank/logs.py"],
+    "source_ids": ["ms-agents-beginners", "hello-agents"],
+    "tags": ["observability", "trace"]
+  },
+  {
+    "id": "qe-005",
+    "concept": "context-engineering",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "有哪些降低 Agent 大模型 API 调用成本的常用手段？",
+    "answer": "保持系统提示词与工具前缀稳定以利用 Prompt Caching；按阶段裁剪工具 schema、避免重复描述；工具结果截断与记忆注入上限；终结型工具提前结束循环，减少无意义往返；简单步骤用更便宜的小模型、复杂推理才用强模型；合理设置 max_tokens；离线批处理；避免把长历史每轮重发，改用摘要或按需检索。",
+    "key_points": [
+      "Prompt Caching 与前缀稳定",
+      "工具裁剪、重复描述去除、提前收尾",
+      "截断/预算、历史摘要",
+      "模型分级、max_tokens、批处理"
+    ],
+    "code_refs": ["lank/agent/toolset.py", "lank/tools/plan_tools.py", "lank/ai_client.py"],
+    "source_ids": ["yupi-ai-route"],
+    "tags": ["cost", "context", "caching"]
+  },
+  {
+    "id": "qe-006",
+    "concept": "context-engineering",
+    "difficulty": "advanced",
+    "type": "qa",
+    "question": "什么是 Prompt Caching？为什么系统提示词和工具定义的顺序要保持稳定？",
+    "answer": "Prompt Caching 是供应商缓存请求的公共前缀 token（命中后更便宜、更快），通常要求前缀完全一致。因此系统提示词、工具 schema 及其顺序应尽量稳定，把会变化的用户输入、检索内容放在后面；如果工具列表顺序或系统提示词每轮都变，缓存就无法命中。lank 保持工具注册顺序稳定并按阶段固定工具集，但尚未统计缓存命中用量。",
+    "key_points": [
+      "缓存公共前缀 token",
+      "前缀稳定、变动内容放后面",
+      "顺序/描述小改动导致失配",
+      "lank 顺序稳定但无缓存用量统计"
+    ],
+    "code_refs": ["lank/tools/__init__.py", "lank/agent/toolset.py"],
+    "source_ids": ["yupi-ai-route"],
+    "tags": ["cost", "caching", "context"]
+  },
+  {
+    "id": "qe-007",
+    "concept": "multi-agent-protocols",
+    "difficulty": "basic",
+    "type": "qa",
+    "question": "什么是 MCP？它的 Host、Client、Server 分别是什么？暴露哪些能力？",
+    "answer": "MCP（Model Context Protocol）是让应用以统一方式把外部工具与数据接入模型的协议。Host 是宿主应用，内部为每个 Server 维护一个 Client；Server 向 Client 暴露三类能力：Tools（可调用工具）、Resources（可读取资源）、Prompts（可复用提示模板）。常见传输方式有 stdio 与 Streamable HTTP。lank 已实现最小 stdio 客户端（`mcp_client.py`）：initialize → notifications/initialized → tools/list（分页）→ tools/call，把外部工具注册为 `mcp__<server>__<tool>`（默认需确认、输出按不可信标记，仅 ACT 阶段可用）；`lank mcp list|tools` 可查看；Streamable HTTP、Resources/Prompts 与热更新尚未实现。",
+    "key_points": [
+      "MCP：统一工具/上下文接入协议",
+      "Host 含 Client，连接 Server",
+      "Tools / Resources / Prompts",
+      "stdio 与 Streamable HTTP",
+      "lank：stdio 客户端 + 动态注册 mcp__ 工具 + 确认/不可信标记"
+    ],
+    "code_refs": ["lank/mcp_client.py", "lank/mcp_cli.py", "lank/tools/__init__.py"],
+    "source_ids": ["yupi-ai-route", "hello-agents"],
+    "tags": ["mcp", "protocol"]
+  },
+  {
+    "id": "qe-008",
+    "concept": "multi-agent-protocols",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "MCP、Function Calling、Workflow、Agent Skills、Sub-Agent 的边界是什么？项目中如何组合？",
+    "answer": "Function Calling 是模型原生输出工具调用请求的机制；MCP 是 Host 与外部工具/数据 Server 的连接协议；Workflow 是代码固定编排的流程；Agent Skills 是可复用、渐进式加载的专业流程/知识包；Sub-Agent 是拥有独立上下文的分工执行单元。典型组合：主 Agent 循环用 Function Calling，通过 MCP 接入外部工具，把复杂子任务交给 Sub-Agent，把稳定步骤固化成 Workflow，把可复用做法沉淀为 Skill。",
+    "key_points": [
+      "FC：模型输出调用请求",
+      "MCP：外部工具/数据连接协议",
+      "Workflow：固定编排",
+      "Skill：可复用流程/知识包；Sub-Agent：独立上下文分工"
+    ],
+    "code_refs": ["lank/ai_client.py", "lank/agent/loop.py"],
+    "source_ids": ["yupi-ai-route", "hello-agents"],
+    "tags": ["mcp", "protocol", "multi-agent"]
+  },
+  {
+    "id": "qe-009",
+    "concept": "multi-agent-protocols",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "多智能体系统相比单 Agent 有什么优势？又会引入哪些新的复杂性？",
+    "answer": "优势主要是专业化分工（不同角色/提示词/工具）、上下文隔离（避免单个上下文爆炸）与可并行执行。代价是协调与通信开销、交接时上下文丢失或失真、延迟与 token 成本上升、错误沿链路传播、调试与评测更难。因此不是 Agent 越多越好，只有在任务可清楚分工且上下文隔离收益大时才值得。",
+    "key_points": [
+      "专业化、上下文隔离、并行",
+      "协调开销与交接信息损失",
+      "成本/延迟上升、错误传播",
+      "按需引入，不是越多越好"
+    ],
+    "code_refs": [],
+    "source_ids": ["yupi-ai-route", "hello-agents-interview"],
+    "tags": ["multi-agent"]
+  },
+  {
+    "id": "qe-010",
+    "concept": "multi-agent-protocols",
+    "difficulty": "advanced",
+    "type": "qa",
+    "question": "什么是 Agent Harness / Runtime？支撑长时间运行的 Agent 需要哪些工程能力？",
+    "answer": "Harness/Runtime 是包在模型外面的运行基础设施：循环调度、工具注册与执行、上下文管理、状态与会话持久化、流式输出、检查点恢复、沙箱隔离、权限确认、可观测与部署集成。长时间运行还需要断点续传、跨上下文协作、代码执行沙箱与成本/超时预算。lank 的 AgentLoop + 工具层 + 记忆层 + trace/checkpoint/预算/工作区沙箱/不可信标记/MCP stdio 客户端/subagent/skills 已经是一个较完整的轻量 Harness，缺口是 MCP 的 Streamable HTTP 与 Resources/Prompts、shell 级沙箱、并行多子智能体编排等。",
+    "key_points": [
+      "模型之外的运行基础设施",
+      "循环/工具/上下文/持久化/沙箱/观测",
+      "长任务需检查点恢复与预算",
+      "lank = 轻量 Harness 雏形"
+    ],
+    "code_refs": ["lank/agent/loop.py", "lank/agent/executor.py", "lank/tools/__init__.py"],
+    "source_ids": ["yupi-ai-route", "hello-agents"],
+    "tags": ["harness", "runtime"]
+  },
+  {
+    "id": "qe-011",
+    "concept": "multi-agent-protocols",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "Subagent（子智能体）为什么能改善复杂任务？工程上要限制什么？lank 怎么实现？",
+    "answer": "Subagent 把子任务放到独立上下文执行，只把摘要回传父智能体，核心收益是上下文隔离（避免大量中间检索/分析把父上下文塞满、稀释注意力）以及按需专精/分工；代价是协调开销、摘要丢失细节、延迟与 token 成本上升、错误沿链路传播，所以不是越多越好。工程要点：子任务说明必须自包含；限制子智能体可用工具（防递归委派、防越权、防等待用户）；子智能体内部操作仍走审批、预算计入父任务；输出必须限长且结构清晰；trace 记录开始/结束、耗时、tokens 增量。lank 的 `subagent(task)`：只把 task 作为唯一用户消息（不共享父历史）、仅返回摘要+统计、工具集排除 subagent/submit_plan/get_plan/step_done/submit_review/ask_user、父 Interaction 审批、`subagent_max_depth=1` 深度护栏、`subagent_result_max_chars=2000`、trace 写 `subagent_start/end`。",
+    "key_points": [
+      "上下文隔离、只回传摘要",
+      "收益 vs 代价（协调开销/信息丢失/成本）",
+      "自包含任务、工具白名单/黑名单、防递归、审批与预算",
+      "lank：subagent(task) + 工具排除 + max_depth + 摘要上限 + subagent_start/end trace"
+    ],
+    "code_refs": [
+      "lank/tools/subagent_tools.py",
+      "lank/agent/prompts.py",
+      "lank/agent/toolset.py",
+      "lank/agent/trace.py"
+    ],
+    "source_ids": ["yupi-ai-route", "hello-agents", "ms-agents-beginners", "anthropic-building-effective-agents"],
+    "tags": ["multi-agent", "subagent", "context"]
+  },
+  {
+    "id": "qe-012",
+    "concept": "multi-agent-protocols",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "什么是 Skill 式流程？渐进式披露如何工作？它与 MCP、程序性记忆的区别是什么？",
+    "answer": "Skill 是用 Markdown（如 SKILL.md：frontmatter 放 name/description，正文写流程步骤/检查清单/输出模板）封装的可复用专业流程；渐进式披露指启动时只在系统提示词放入技能索引（名称+简短描述，控制字符预算），模型判断相关时再调用工具读取完整正文（并设字符上限），需要时再加载技能目录下的附带引用文件（references），而不是一次把所有内容塞进上下文。边界：Function Calling 是模型输出工具调用的机制；MCP 是连接外部工具/数据 Server 的协议（能做什么）；Skill 是指引「怎么做」的可复用流程/知识；程序性记忆是 Agent 从成功任务自动沉淀的步骤摘要。lank 的 `skills.py` 读取 `~/.lank/skills/<名>/SKILL.md`，索引注入 PLAN/EXEC/SUBAGENT/默认系统提示词，`load_skill(name)` 按需加载正文、`load_skill(name, reference=\"references/xxx.md\")` 加载附带引用（清单自动列在技能正文里；`skill_max_chars` 限制；跳过二进制/超大文件），`list_skills()` 查看，名称与路径校验防穿越/符号链接逃逸；`lank skill list|show [--reference]` 可查看，trace 写 `skill_load`。",
+    "key_points": [
+      "SKILL.md：元数据+流程正文，可复用",
+      "渐进式披露：索引 → 正文 → references 引用文件三级按需加载并限长",
+      "边界：FC 机制 / MCP 连接能力 / Skill 流程指引 / 程序性记忆自动沉淀",
+      "lank：skills.py + load_skill/list_skills + skill list|show + skill_load trace"
+    ],
+    "code_refs": [
+      "lank/skills.py",
+      "lank/tools/skill_tools.py",
+      "lank/skill_cli.py",
+      "lank/agent/prompts.py"
+    ],
+    "source_ids": ["yupi-ai-route", "hello-agents", "anthropic-building-effective-agents"],
+    "tags": ["multi-agent", "skill", "context"]
+  }
+]

@@ -11,23 +11,53 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ..config import get_config, get_int
 from ..logs import get_logger
-from ..tools import get_tool_descriptions
 from .context import get_current_loop
 from .prompts import get_plan_prompt
+from .toolset import PLAN_PHASE_TOOLS
 from .types import Plan
 
 logger = get_logger("agent.planner")
+
+
+def _trim_history(
+    history: Optional[List[Dict[str, Any]]],
+    max_messages: int = 20,
+    max_chars: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    """按条数 + 字符预算裁剪历史（保留最近的消息，至少保留最后一条）
+
+    只按条数裁剪挡不住单条超长消息（粘贴的大段文本、工具回显），多轮对话
+    每轮重发整段历史会线性放大 token；从最新往回取直到字符预算用尽。
+    """
+    if not history:
+        return []
+    if max_chars is None:
+        max_chars = get_int("planner_history_chars", 8000)
+    picked: List[Dict[str, Any]] = []
+    total = 0
+    for msg in reversed(list(history)[-max_messages:]):
+        content = msg.get("content") or ""
+        if not isinstance(content, str):
+            content = str(content)
+        if picked and max_chars > 0 and total + len(content) > max_chars:
+            break
+        picked.append(msg)
+        total += len(content)
+    picked.reverse()
+    return picked
 
 
 class Planner:
     """任务规划器：一次调用完成分类 + 规划（流式）"""
 
     def __init__(self, client, memory_text: str = "", on_text: Optional[Callable] = None,
-                 on_tool_call: Optional[Callable] = None):
+                 on_tool_call: Optional[Callable] = None,
+                 confirm_tool: Optional[Callable] = None):
         self.client = client
         self.memory_text = memory_text
         self.on_text = on_text
         self.on_tool_call = on_tool_call
+        self.confirm_tool = confirm_tool
 
     def plan_or_answer(self, user_input: str,
                        history: Optional[List[Dict[str, Any]]] = None) -> Tuple[bool, str, Optional[Plan]]:
@@ -44,11 +74,11 @@ class Planner:
         """
         max_steps = get_int("max_plan_steps", 10)
         plan_prompt = get_plan_prompt(max_steps)
-        prompt = plan_prompt + "\n\n" + get_tool_descriptions()
+        prompt = plan_prompt
         if self.memory_text:
             prompt += "\n\n" + self.memory_text
 
-        messages = list(history or [])[-20:]
+        messages = _trim_history(history)
         messages.append({"role": "user", "content": user_input})
         try:
             success, content, _ = self.client.chat(
@@ -56,7 +86,9 @@ class Planner:
                 stream=True,
                 on_tool_call=self.on_tool_call,  # 规划阶段危险工具同样走确认
                 on_text=self.on_text,
-                system_prompt=prompt,  # PLAN_PROMPT + 工具描述 + 记忆
+                system_prompt=prompt,  # PLAN_PROMPT + 记忆（工具 schema 由 API 原生下发）
+                tool_names=list(PLAN_PHASE_TOOLS),
+                confirm_tool=self.confirm_tool,
             )
         except Exception as e:
             logger.exception("规划请求失败")

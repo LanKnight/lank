@@ -6,13 +6,15 @@ agent/executor.py - ACT 阶段（design.md §5.3）
 """
 
 import os
+import time
 from datetime import datetime
-from typing import Optional
+from typing import Callable, Optional
 
 from ..config import get_working_dir
 from ..logs import get_logger
-from ..tools import get_tool_descriptions
 from .prompts import get_exec_prompt
+from .toolset import exec_phase_tools
+from .trace import emit_event
 from .types import Plan, Step, StepStatus
 
 logger = get_logger("agent.executor")
@@ -32,9 +34,16 @@ def _looks_blocked(text: str) -> bool:
 class Executor:
     """按计划逐步执行器"""
 
-    def __init__(self, client, callbacks):
+    def __init__(self, client, callbacks, confirm_tool: Optional[Callable] = None,
+                 budget_check: Optional[Callable] = None,
+                 on_step_end: Optional[Callable] = None):
         self.client = client
         self.callbacks = callbacks
+        self.confirm_tool = confirm_tool
+        # 每步开始前调用：返回真值（如 "max_tokens"/"timeout"）则不再开始新步骤
+        self.budget_check = budget_check
+        # 每步完成后调用（用于持久化 checkpoint，如保存 plan 状态）
+        self.on_step_end = on_step_end
 
     def execute_plan(self, plan: Plan) -> None:
         """按顺序执行计划中的未完成步骤（含被 review 追加的新步骤）"""
@@ -43,15 +52,42 @@ class Executor:
         prev_summary = self._last_done_summary(plan)
 
         for step in pending:
+            if self.budget_check is not None:
+                try:
+                    if self.budget_check():
+                        break  # 任务预算/超时已触发，剩余步骤保持 PENDING 交由上层收尾
+                except Exception:
+                    pass
             step.status = StepStatus.IN_PROGRESS
+            step_index = plan.steps.index(step) + 1
+            step_started = time.time()
+            emit_event("step_start", {
+                "step_id": step.id,
+                "title": step.title,
+                "index": step_index,
+                "total": len(plan.steps),
+            })
             if self.callbacks and self.callbacks.on_step_progress:
                 self.callbacks.on_step_progress(step, "start")
             self._execute_step(plan, step, prev_summary)
             if step.status == StepStatus.DONE and step.summary:
                 prev_summary = step.summary
             self._write_progress(plan, step)
+            emit_event("step_end", {
+                "step_id": step.id,
+                "title": step.title,
+                "index": step_index,
+                "status": step.status.value,
+                "summary": (step.summary or "")[:500],
+                "duration_ms": int((time.time() - step_started) * 1000),
+            })
             if self.callbacks and self.callbacks.on_step_progress:
                 self.callbacks.on_step_progress(step, "end")
+            if self.on_step_end is not None:
+                try:
+                    self.on_step_end()
+                except Exception:
+                    pass
 
     def _last_done_summary(self, plan: Plan) -> str:
         for s in reversed(plan.steps):
@@ -90,7 +126,7 @@ class Executor:
             step_acceptance=step.acceptance,
             prev_summary=prev_summary,
         )
-        prompt = exec_prompt + "\n\n" + get_tool_descriptions()
+        prompt = exec_prompt  # 工具 schema 由 API 原生下发，不再在系统提示词里重复一份
 
         messages = [{"role": "user", "content": f"请开始执行步骤 #{step.id}：{step.title}"}]
 
@@ -109,7 +145,9 @@ class Executor:
                 stream=True,
                 on_tool_call=on_tool_call,
                 on_text=on_text,
-                system_prompt=prompt,  # EXEC_PROMPT + 工具描述
+                system_prompt=prompt,  # EXEC_PROMPT
+                tool_names=list(exec_phase_tools()),
+                confirm_tool=self.confirm_tool,
             )
         except Exception as e:
             logger.exception("步骤 #%d 执行异常", step.id)

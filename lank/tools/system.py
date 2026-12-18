@@ -104,6 +104,8 @@ register_tool(
     parameters=[
         {"name": "format_str", "type": "string", "description": "格式: full/date/time/timestamp", "required": False},
     ],
+    untrusted_output=False,
+    readonly=True,
 )
 
 register_tool(
@@ -111,6 +113,8 @@ register_tool(
     description="获取系统信息（操作系统、Python版本、磁盘等）",
     func=get_system_info,
     parameters=[],
+    untrusted_output=False,
+    readonly=True,
 )
 
 register_tool(
@@ -120,4 +124,6 @@ register_tool(
     parameters=[
         {"name": "expression", "type": "string", "description": "数学表达式"},
     ],
+    untrusted_output=False,
+    readonly=True,
 )

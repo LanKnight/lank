@@ -8,7 +8,9 @@ import re
 import pathlib
 from typing import List, Optional
 
+from ..config import get_config, get_working_dir
 from . import register_tool
+from .errors import WorkspaceSandboxError
 
 
 def read_file(path: str, start_line: Optional[int] = None, end_line: Optional[int] = None) -> str:
@@ -52,6 +54,8 @@ def read_file(path: str, start_line: Optional[int] = None, end_line: Optional[in
             info += f" [显示 {start_line or 1}-{end_line or total_lines}]"
         
         return f"{info}\n{'-' * 40}\n{content}"
+    except WorkspaceSandboxError:
+        raise
     except Exception as e:
         return f"读取文件失败: {e}"
 
@@ -74,6 +78,8 @@ def write_to_file(path: str, content: str) -> str:
             f.write(content)
         
         return f"✅ 已写入文件: {resolved_path} ({len(content)} 字符)"
+    except WorkspaceSandboxError:
+        raise
     except Exception as e:
         return f"写入文件失败: {e}"
 
@@ -107,6 +113,8 @@ def replace_in_file(path: str, search: str, replace: str) -> str:
             f.write(new_content)
         
         return f"✅ 已替换文件: {resolved_path} (替换了 {count} 处匹配中的第 1 处)"
+    except WorkspaceSandboxError:
+        raise
     except Exception as e:
         return f"替换文件内容失败: {e}"
 
@@ -161,6 +169,8 @@ def search_files(path: str, pattern: str, file_pattern: Optional[str] = None) ->
             summary = f"找到 {len(results)} 个匹配:\n"
         
         return summary + "\n".join(results)
+    except WorkspaceSandboxError:
+        raise
     except Exception as e:
         return f"搜索文件失败: {e}"
 
@@ -214,6 +224,8 @@ def list_files(path: str, recursive: bool = False) -> str:
             return f"目录为空: {resolved_path}"
         
         return f"目录: {resolved_path}\n{'=' * 40}\n" + "\n".join(items)
+    except WorkspaceSandboxError:
+        raise
     except Exception as e:
         return f"列出目录失败: {e}"
 
@@ -268,18 +280,63 @@ def list_code_definition_names(path: str) -> str:
             return f"在 {resolved_path} 中未找到代码定义"
         
         return f"代码定义 ({len(definitions)} 个):\n" + "\n".join(definitions)
+    except WorkspaceSandboxError:
+        raise
     except Exception as e:
         return f"列出代码定义失败: {e}"
 
 
+def _real_path(value) -> pathlib.Path:
+    """解析为绝对真实路径（展开 ~、解析 .. 与符号链接）"""
+    p = pathlib.Path(str(value)).expanduser()
+    return pathlib.Path(os.path.realpath(str(p)))
+
+
+def _is_within(path: pathlib.Path, root: pathlib.Path) -> bool:
+    """path 是否等于 root 或位于 root 之下（跨盘符时 commonpath 抛 ValueError → False）"""
+    try:
+        return os.path.commonpath([str(path), str(root)]) == str(root)
+    except ValueError:
+        return False
+
+
+def _allowed_outside_roots() -> List[pathlib.Path]:
+    """沙箱例外目录列表（配置 workspace_allow_outside，绝对路径或 ~ 路径）"""
+    raw = get_config("workspace_allow_outside", []) or []
+    if isinstance(raw, str):
+        raw = [raw]
+    roots: List[pathlib.Path] = []
+    if isinstance(raw, (list, tuple)):
+        for item in raw:
+            text = str(item or "").strip()
+            if text:
+                roots.append(_real_path(text))
+    return roots
+
+
 def _resolve_path(path: str) -> pathlib.Path:
-    """解析路径（支持相对路径和绝对路径）"""
-    p = pathlib.Path(path)
-    if p.is_absolute():
-        return p
-    # 相对于当前工作目录（优先使用 os.getcwd()）
-    from ..config import get_working_dir
-    return pathlib.Path(get_working_dir()) / p
+    """解析路径为真实路径，并执行工作区沙箱边界检查
+
+    - 相对路径基于工作区（get_working_dir）解析；
+    - 先 realpath 规范化（展开 ~、消解 .. 与符号链接），再做边界判断——
+      因此 `../` 与指向工作区外的符号链接都无法逃逸；
+    - workspace_sandbox=true 时越界抛 WorkspaceSandboxError（fail-closed）；
+    - workspace_allow_outside 列出的目录及其子目录额外允许访问。
+    """
+    raw = "" if path is None else str(path).strip()
+    if not raw:
+        raise ValueError("路径为空")
+    p = pathlib.Path(raw).expanduser()
+    workspace = _real_path(get_working_dir())
+    candidate = p if p.is_absolute() else workspace / p
+    resolved = _real_path(candidate)
+    if get_config("workspace_sandbox", True):
+        allowed = _is_within(resolved, workspace) or any(
+            _is_within(resolved, root) for root in _allowed_outside_roots()
+        )
+        if not allowed:
+            raise WorkspaceSandboxError(path, workspace)
+    return resolved
 
 
 
@@ -294,6 +351,7 @@ register_tool(
         {"name": "start_line", "type": "integer", "description": "起始行号（可选）", "required": False},
         {"name": "end_line", "type": "integer", "description": "结束行号（可选）", "required": False},
     ],
+    readonly=True,
 )
 
 register_tool(
@@ -305,6 +363,7 @@ register_tool(
         {"name": "content", "type": "string", "description": "文件内容"},
     ],
     requires_approval=True,
+    idempotent=True,  # 相同内容覆盖写结果一致（但仍非只读，重试仍需显式 retryable）
 )
 
 register_tool(
@@ -328,6 +387,7 @@ register_tool(
         {"name": "pattern", "type": "string", "description": "正则表达式模式"},
         {"name": "file_pattern", "type": "string", "description": "文件通配符（如 *.py），可选", "required": False},
     ],
+    readonly=True,
 )
 
 register_tool(
@@ -338,6 +398,7 @@ register_tool(
         {"name": "path", "type": "string", "description": "目录路径"},
         {"name": "recursive", "type": "boolean", "description": "是否递归列出", "required": False},
     ],
+    readonly=True,
 )
 
 register_tool(
@@ -347,4 +408,5 @@ register_tool(
     parameters=[
         {"name": "path", "type": "string", "description": "目录或文件路径"},
     ],
+    readonly=True,
 )

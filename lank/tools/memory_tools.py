@@ -66,6 +66,7 @@ register_tool(
     ],
     category="memory",
     danger_level=0,
+    readonly=True,
 )
 
 register_tool(
@@ -78,6 +79,7 @@ register_tool(
     ],
     category="memory",
     danger_level=0,
+    readonly=True,
 )
 
 register_tool(
@@ -91,6 +93,7 @@ register_tool(
     category="memory",
     danger_level=1,
     requires_approval=True,
+    untrusted_output=False,
 )
 
 register_tool(
@@ -103,4 +106,5 @@ register_tool(
     category="memory",
     danger_level=2,
     requires_approval=True,
+    untrusted_output=False,
 )

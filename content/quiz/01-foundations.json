@@ -1,0 +1,187 @@
+[
+  {
+    "id": "qf-001",
+    "concept": "agent-basics",
+    "difficulty": "basic",
+    "type": "qa",
+    "question": "一个基于 LLM 的 Agent 通常由哪些核心部分组成？各自负责什么？",
+    "answer": "常见概括为四部分：大脑（LLM + 系统提示词 + 输出契约）、规划/控制循环（决定下一步做什么、何时停止）、工具（真正执行动作）、记忆（当前工作上下文与长期状态）。模型只负责“想”，工具由外部代码执行，结果作为观察回填给模型，循环推进直到目标达成或触发终止条件。",
+    "key_points": [
+      "大脑：模型、提示词、输出契约与工具声明",
+      "控制循环：决定下一步与终止条件",
+      "工具：外部代码真正执行动作",
+      "记忆：上下文内工作状态与上下文外长期信息"
+    ],
+    "code_refs": [
+      "lank/agent/loop.py",
+      "lank/agent/prompts.py",
+      "lank/agent/types.py"
+    ],
+    "source_ids": ["yupi-ai-route", "hello-agents", "csdn-agent-qa"],
+    "tags": ["agent-basics"]
+  },
+  {
+    "id": "qf-002",
+    "concept": "agent-basics",
+    "difficulty": "basic",
+    "type": "qa",
+    "question": "Workflow 和 Agent 有什么区别？什么情况下不应该用 Agent？",
+    "answer": "Workflow 的流程由代码预先固定（提示链、路由、并行、编排者-执行者、评估者-优化者等）；Agent 则由模型在循环中动态决定下一步。能用固定流程、if-else 或确定性脚本解决的任务不要 Agent 化，因为 Agent 更贵、更慢、更不稳定，且更难测试。通常只在需要动态决策、工具交互或处理不确定输入时才引入 Agent。",
+    "key_points": [
+      "Workflow：流程由代码固定",
+      "Agent：由模型决定下一步",
+      "确定任务优先固定流程，避免过度 Agent 化",
+      "Agent 成本、延迟、稳定性代价更高"
+    ],
+    "code_refs": ["lank/agent/loop.py"],
+    "source_ids": ["yupi-ai-route", "anthropic-building-effective-agents"],
+    "tags": ["agent-basics", "workflow"]
+  },
+  {
+    "id": "qf-003",
+    "concept": "react-planning",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "请解释 ReAct 框架的循环步骤，以及它的主要优缺点。",
+    "answer": "ReAct 循环是 Thought（思考）→ Action（行动/工具调用）→ Observation（观察工具结果）→ 再思考，直到不再调用工具或触发终止条件。优点是灵活、可解释、能根据新观察调整；缺点是容易局部贪心、绕圈或死循环，长链任务容易漂移，且每一步都要付出模型调用成本。",
+    "key_points": [
+      "Thought → Action → Observation 循环",
+      "根据观察动态调整",
+      "优点：灵活、可解释",
+      "缺点：局部贪心、死循环、成本与漂移"
+    ],
+    "code_refs": [
+      "lank/agent/planner.py",
+      "lank/agent/executor.py",
+      "lank/agent/reviewer.py"
+    ],
+    "source_ids": ["yupi-ai-route", "hello-agents"],
+    "tags": ["react", "planning"]
+  },
+  {
+    "id": "qf-004",
+    "concept": "react-planning",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "Plan-and-Execute 与 ReAct 有什么区别？分别适合什么场景？",
+    "answer": "ReAct 是边想边做，下一步取决于上一步的观察，适合信息依赖强、需要边查边定方案的任务；Plan-and-Execute 先一次性拆解出完整步骤计划，再按步执行，适合长链、步骤可预先确定的复杂任务。前者的代价是可能绕圈，后者的代价是规划本身消耗一轮推理且计划可能过时，需要预留重规划或补步机制。",
+    "key_points": [
+      "ReAct：边想边做，适应新信息",
+      "Plan-and-Execute：先规划再执行，适合长链任务",
+      "计划可能过时，需要重规划/补步",
+      "常组合：强模型规划、快模型执行"
+    ],
+    "code_refs": [
+      "lank/agent/planner.py",
+      "lank/agent/executor.py",
+      "lank/agent/loop.py"
+    ],
+    "source_ids": ["yupi-ai-route", "hello-agents"],
+    "tags": ["planning", "react"]
+  },
+  {
+    "id": "qf-005",
+    "concept": "agent-basics",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "有人说规划本质上是三件事，具体是哪三个问题？",
+    "answer": "一是“谁来决定下一步”——模型还是固定代码；二是“决定的结果长什么样”——用计划、步骤或结构化调用契约表达；三是“决定错了怎么办”——终止条件、验收未达标怎么补步、失败如何重试或回退。把这三个问题回答清楚，规划才不会只停留在口号上。",
+    "key_points": [
+      "谁来决定下一步",
+      "决定结果的结构化形态",
+      "错误处理：终止/重试/补步"
+    ],
+    "code_refs": ["lank/agent/types.py", "lank/agent/loop.py"],
+    "source_ids": ["csdn-agent-qa", "yupi-ai-route"],
+    "tags": ["planning", "agent-basics"]
+  },
+  {
+    "id": "qf-006",
+    "concept": "react-planning",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "Agent 如何防止死循环、保证任务可控地结束？",
+    "answer": "需要多层护栏：最大工具调用轮数、最大步骤数与审核迭代上限；任务级 token 与时间预算；检测重复操作或无进展（例如本轮完成步骤数没有增长就提前停止）；步骤受阻时进入审核决定补步或交付；敏感操作可暂停等人工确认。lank 用 max_tool_rounds/max_plan_steps/max_review_rounds、无进展早停、单步上下文预算护栏，以及 run_max_tokens / run_timeout_seconds 任务预算（超限写 run_aborted 并保留已完成步骤）。",
+    "key_points": [
+      "最大轮数/步骤数/审核次数",
+      "token 与时间预算（run_max_tokens / run_timeout_seconds）",
+      "无进展早停、重复操作检测",
+      "受阻进入审核与人工兜底"
+    ],
+    "code_refs": ["lank/agent/loop.py", "lank/agent/budget.py", "lank/ai_client.py"],
+    "source_ids": ["yupi-ai-route", "hello-agents"],
+    "tags": ["termination", "reliability"]
+  },
+  {
+    "id": "qf-007",
+    "concept": "react-planning",
+    "difficulty": "advanced",
+    "type": "qa",
+    "question": "Reflection（反思/自我修正）是不是必须的？什么情况下有效，什么情况下反而有害？",
+    "answer": "不是必须的。它适合错误能够自检的场景，比如代码生成、格式检查、数据校验，模型回头检查能发现并修正问题；不适合错误需要外部事实验证的场景，模型自我反思可能越反思越自信，强化原有错误。更实用的做法是条件触发反思：只在工具报错、输出含不确定表述、结论与中间观察明显矛盾时触发，控制成本。",
+    "key_points": [
+      "不是必须",
+      "有效：错误可自检场景",
+      "有害：需要外部事实验证时可能强化错误",
+      "折中：条件触发反思"
+    ],
+    "code_refs": ["lank/agent/reviewer.py", "lank/agent/loop.py"],
+    "source_ids": ["csdn-agent-qa", "hello-agents", "deeplearning-ai-agentic-ai"],
+    "tags": ["reflection", "review"]
+  },
+  {
+    "id": "qf-008",
+    "concept": "react-planning",
+    "difficulty": "basic",
+    "type": "qa",
+    "question": "CoT、ToT、GoT 分别是什么？在 Agent 规划里各有什么用途？",
+    "answer": "CoT（思维链）是一步步展开推理再给结论；ToT（思维树）把推理做成树状分支，可评估多条思路并回溯；GoT（思维图）把子结论合并成图，适合需要整合多路中间结果的复杂推理。它们都是推理/规划方法的思路，Agent 项目中常把它们与结构化计划、验收标准结合使用。",
+    "key_points": [
+      "CoT：线性逐步推理",
+      "ToT：分支评估与回溯",
+      "GoT：图式合并中间结果",
+      "与结构化计划和验收标准结合"
+    ],
+    "code_refs": ["lank/agent/planner.py", "lank/agent/prompts.py"],
+    "source_ids": ["hello-agents", "csdn-agent-qa"],
+    "tags": ["planning", "reasoning"]
+  },
+  {
+    "id": "qf-009",
+    "concept": "react-planning",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "为什么说“验收标准前置”很重要？lank 是怎么做的？",
+    "answer": "验收标准前置能在规划阶段就把“什么算完成”变成可核对的客观条件，既指导执行者也约束审核者，避免执行者自称完成、审核凭感觉判断。lank 的 Plan 带整体 review_criteria，每个 Step 带 acceptance；执行者完成后登记 step_done，审核者逐条对照验收标准提交 submit_review，未达标则列出 issues 并追加 new_steps 重跑。",
+    "key_points": [
+      "把完成标准客观化、可核对",
+      "同时约束执行与审核",
+      "lank：Plan.review_criteria + Step.acceptance",
+      "未达标 → issues + new_steps 迭代"
+    ],
+    "code_refs": [
+      "lank/agent/types.py",
+      "lank/agent/reviewer.py",
+      "lank/agent/prompts.py"
+    ],
+    "source_ids": ["yupi-ai-route", "hello-agents"],
+    "tags": ["planning", "acceptance"]
+  },
+  {
+    "id": "qf-010",
+    "concept": "agent-basics",
+    "difficulty": "basic",
+    "type": "qa",
+    "question": "什么是 Human-in-the-Loop（HITL）？在 Agent 里通常放在哪些位置？",
+    "answer": "HITL 是在 Agent 执行过程中由人参与确认、决策或补充信息。常见位置包括：计划确认（执行前让用户看/改计划）、高危或写操作前的工具确认、信息不足时向用户提问、最终交付前的终审。lank 用可插拔的 Interaction 层统一这四类决策：CallbackInteraction 包装 TUI/runner 回调，QueuedInteraction 面向网页排队回传，审批结果写入 trace 的 approval 事件。",
+    "key_points": [
+      "人参与确认/决策/补充信息",
+      "计划确认、工具确认、提问、终审",
+      "lank：Interaction / CallbackInteraction / QueuedInteraction",
+      "审批写 trace；工具确认默认 fail-closed"
+    ],
+    "code_refs": ["lank/agent/interaction.py", "lank/agent/loop.py", "lank/tools/plan_tools.py"],
+    "source_ids": ["yupi-ai-route", "ms-agents-beginners"],
+    "tags": ["hitl", "agent-basics"]
+  }
+]

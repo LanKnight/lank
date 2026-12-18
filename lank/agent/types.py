@@ -110,6 +110,8 @@ class AgentResult:
     response: str                          # 最终交付文本或错误信息
     phase: AgentPhase = AgentPhase.DONE
     plan: Optional[Plan] = None            # 本次任务使用的计划（若有）
+    usage: Dict[str, Dict[str, int]] = field(default_factory=dict)  # 分阶段 token 用量 {phase: {...}}
+    run_id: str = ""                       # 本次任务的 trace 标识（对应 ~/.lank/runs/<run_id>.jsonl）
 
 
 def render_plan_text(plan: Plan) -> str:

@@ -1,0 +1,269 @@
+[
+  {
+    "id": "yupi-ai-route",
+    "title": "AI 大模型应用开发学习路线（2026 年最新）",
+    "author": "程序员鱼皮（鱼皮 AI 导航）",
+    "url": "https://ai.codefather.cn/post/2122900911138336769",
+    "type": "learning-route",
+    "language": "zh-CN",
+    "retrieved_at": "2026-12-18",
+    "summary": "面向 AI 应用开发/Agent 岗位的完整学习路线：从 AI 编程工具、编程与工程基础、大模型基础、API 开发、提示词与上下文工程，到 RAG、Agent 核心原理、工具设计、协议标准、多智能体、框架与 Harness。",
+    "key_topics": [
+      "阶段0：AI 编程与 AI 工具（多用 AI 编程工具建立 Agent 直觉；Personal Agent 概念）",
+      "阶段1：编程与工程基础（Python、类型注解、并发、FastAPI、SSE/WebSocket、数据库、Git/Docker）",
+      "阶段2：大模型基础（Token、上下文窗口、温度/Top-P、幻觉、推理模型与对话模型、多模态、Embedding、Rerank、模型选型、Transformer/MoE 入门）",
+      "阶段3：大模型 API 开发（OpenAI 兼容接口、system/user/assistant/tool 消息角色、流式 SSE、结构化输出、Function Calling、推理参数、多模态、Token 成本、Prompt Caching、超时/限流/重试/降级、Batch API、模型网关）",
+      "阶段4：提示词工程与上下文工程（提示词构成、Few-shot、CoT、结构化提示、版本管理；上下文组成、压缩 Compaction、结构化笔记、按需加载、上下文污染与上下文腐烂、提示词注入与越狱、系统提示词泄露防护）",
+      "AI Agent 核心原理（检索摘要）：Agent 循环 ReAct、Workflow 与 Agent 的区别、任务拆解、规划 Plan-and-Execute、反思与自我修正、终止条件与死循环防护、短期/长期记忆、Human-in-the-Loop",
+      "工具设计：描述怎么写、工具粒度、结果裁剪控 token、工具多时按需/分组/动态加载、调用容错（参数校验/超时/重试/幂等/熔断降级）",
+      "协议与标准：MCP（Host/Client/Server，Tools/Resources/Prompts，stdio 与 Streamable HTTP）、Agent Skills、A2A、AGENTS.md",
+      "多智能体：Sub-Agent、Handoff、通信状态共享与代价",
+      "框架：LangChain / LangGraph（StateGraph、Checkpointer、interrupt）、LangChain4j、Spring AI、OpenAI Agents SDK 等；何时不用框架",
+      "运行时与 Harness：Agent Loop / Runtime / Harness、长任务断点恢复、代码沙箱",
+      "可观测与评测：任务完成率、工具调用准确率、延迟与 token 成本、LLM-as-judge、trace 与线上监控"
+    ],
+    "notes": "在线页面较长，抓取时仅获取了前半部分（阶段0~4）；Agent 部分大纲来自同站《AI 大模型应用开发学习路线》的检索摘要与鱼皮《AI Agent 应用开发学习路线》主题整理。原文含面试题推荐与外部课程链接，引用时以原页面为准。"
+  },
+  {
+    "id": "codefather",
+    "title": "编程导航（codefather.cn）",
+    "author": "程序员鱼皮 / 鱼鸢网络",
+    "url": "https://www.codefather.cn/",
+    "type": "site",
+    "language": "zh-CN",
+    "retrieved_at": "2026-12-18",
+    "summary": "一站式编程学习社区：学习路线、项目教程（含 10+ 套 AI 全栈项目）、面试题解、简历与求职指南、问答与模拟面试。",
+    "key_topics": [
+      "AI 大模型应用开发学习路线 / AI Agent 应用开发学习路线",
+      "LangChain / Spring AI / RAG / Prompt 等细分路线",
+      "AI 全栈项目教程（含源码、简历写法、面试题解）",
+      "企业级项目中的 Tool Calling、MCP、Agent、多 Agent 协作、LangGraph 工作流"
+    ],
+    "notes": "部分内容是会员/付费服务；此处仅记录资料入口与主题。"
+  },
+  {
+    "id": "mianshiya",
+    "title": "面试鸭（mianshiya.com）",
+    "author": "程序员鱼皮 / 鱼鸢网络",
+    "url": "https://www.mianshiya.com/",
+    "type": "question-bank",
+    "language": "zh-CN",
+    "retrieved_at": "2026-12-18",
+    "summary": "一站式面试刷题与 AI 模拟面试平台：覆盖大量企业岗位题库，含 AI 大模型、RAG、Agent 等方向的高频面试题，支持模拟面试与简历押题。",
+    "key_topics": [
+      "AI 大模型、RAG、Agent 方向八股题",
+      "模拟面试、简历押题、逐题复盘",
+      "Python / Java / Docker 等基础岗位题库"
+    ],
+    "notes": "题库平台，有免费与增值内容；本仓库题库为原创整理，不搬运平台原题。"
+  },
+  {
+    "id": "yupi-ai-nav",
+    "title": "鱼皮 AI 导航（ai.codefather.cn）",
+    "author": "程序员鱼皮",
+    "url": "https://ai.codefather.cn/",
+    "type": "site",
+    "language": "zh-CN",
+    "retrieved_at": "2026-12-18",
+    "summary": "AI 工具导航与免费教程站，收录 AI 工具/资讯，并提供 AI 大模型应用开发学习路线、Vibe Coding 等教程。",
+    "key_topics": [
+      "AI 工具与提示词导航",
+      "AI 大模型应用开发学习路线",
+      "Vibe Coding / AI 编程入门教程"
+    ],
+    "notes": "部分教程为免费公开阅读，适合作为路线总览入口。"
+  },
+  {
+    "id": "hello-agents",
+    "title": "Hello-Agents《从零开始构建智能体》（Datawhale 开源教程）",
+    "author": "Datawhale / 陈思州等",
+    "url": "https://github.com/datawhalechina/hello-agents",
+    "type": "book",
+    "language": "zh-CN",
+    "retrieved_at": "2026-12-18",
+    "summary": "系统性智能体学习教程，从原理与经典范式到框架、记忆、上下文工程、协议、评估、RL 与综合项目；附带自研框架 HelloAgents 和面试题总结。",
+    "key_topics": [
+      "第1章 初识智能体：定义、类型、范式与应用",
+      "第2章 智能体发展史：从符号主义到 LLM 驱动",
+      "第3章 大语言模型基础：Transformer、提示、主流 LLM 及局限",
+      "第4章 经典范式构建：手把手实现 ReAct、Plan-and-Solve、Reflection",
+      "第5章 基于低代码平台的智能体搭建（Coze、Dify、n8n 等）",
+      "第6章 框架开发实践（AutoGen、AgentScope、LangGraph 等）",
+      "第7章 构建你的 Agent 框架（自研框架 HelloAgents）",
+      "第8章 记忆与检索：记忆系统、RAG、存储",
+      "第9章 上下文工程",
+      "第10章 智能体通信协议：MCP、A2A、ANP 等",
+      "第11章 Agentic-RL：从 SFT 到 GRPO",
+      "第12章 智能体性能评估：指标、基准测试与评估框架",
+      "第13~16章 综合案例：智能旅行助手、自动化深度研究智能体、赛博小镇、毕业设计",
+      "Extra 社区精选：Agent 面试题总结、上下文工程补充、Agent Skills 与 MCP 对比、自进化、Web/GUI Agent、实践踩坑等"
+    ],
+    "notes": "中文开源教材，章节多；建议按问题选读。本仓库的概念卡与题库参考了其章节结构与考点，但文字均为重新整理。"
+  },
+  {
+    "id": "hello-agents-interview",
+    "title": "Hello-Agents Extra01：LLM & VLM & Agent 面试问题总结",
+    "author": "Datawhale 社区",
+    "url": "https://github.com/datawhalechina/hello-agents/blob/main/Extra-Chapter/Extra01-%E9%9D%A2%E8%AF%95%E9%97%AE%E9%A2%98%E6%80%BB%E7%BB%93.md",
+    "type": "question-bank",
+    "language": "zh-CN",
+    "retrieved_at": "2026-12-18",
+    "summary": "约 90 余道 LLM/Agent 岗面试题汇总，覆盖 Agent 原理、规划、记忆、工具、多智能体、RAG、评估等；适合用来扩展题库主题。",
+    "key_topics": [
+      "Agent：如何定义一个基于 LLM 的智能体及核心组件；ReAct 框架；规划能力方法（CoT/ToT/GoT）；短长期记忆设计；Function Calling 与 Tool Use；框架对比；复杂 Agent 的主要挑战；多智能体系统优劣；安全可控与对齐；A2A 框架；框架选型与评价指标",
+      "RAG：工作原理与微调对比；完整流水线；切块策略；Embedding 模型评估；高级检索技术；Lost in the Middle；检索与生成两阶段评估；知识图谱；多轮/自适应检索；部署挑战",
+      "模型评估与 Agent 评估：传统指标局限；LLM-as-a-Judge 优缺点；评估方案设计；Agent 评估为何更难；Agent 基准测试；结果之外的效率/成本/鲁棒性过程指标；红队测试；人工评估设计；线上监控与性能衰退",
+      "其他类别：LLM 基础理论 16 题、VLM 11 题、RLHF 13 题、LLM 前景 9 题、开放题 8 题"
+    ],
+    "notes": "题目来自公开整理的面试经历；本仓库不直接收录原题全文，只按主题自行编写自测题。完整答案另见同目录 Extra01-参考答案。"
+  },
+  {
+    "id": "ms-agents-beginners",
+    "title": "AI Agents for Beginners（18 Lessons）",
+    "author": "Microsoft",
+    "url": "https://github.com/microsoft/ai-agents-for-beginners",
+    "type": "course",
+    "language": "en / multi",
+    "retrieved_at": "2026-12-18",
+    "summary": "微软开源 Agent 入门课程：18 课，覆盖 Agent 设计模式、工具、RAG、可信度、规划、多智能体、生产落地、协议、上下文工程、记忆、本地 Agent、安全等；以 Python/.NET 笔记本示例为主。",
+    "key_topics": [
+      "Intro to AI Agents and Agent Use Cases",
+      "Exploring AI Agentic Frameworks",
+      "Understanding AI Agentic Design Patterns",
+      "Tool Use Design Pattern",
+      "Agentic RAG",
+      "Building Trustworthy AI Agents",
+      "Planning Design Pattern",
+      "Multi-Agent Design Pattern",
+      "Metacognition Design Pattern",
+      "AI Agents in Production",
+      "Using Agentic Protocols (MCP, A2A and NLWeb)",
+      "Context Engineering for AI Agents",
+      "Managing Agentic Memory",
+      "Exploring Microsoft Agent Framework",
+      "Building Computer Use Agents (CUA)",
+      "Deploying Scalable Agents",
+      "Creating Local AI Agents",
+      "Securing AI Agents"
+    ],
+    "notes": "示例偏 Microsoft Agent Framework 与 Microsoft Foundry，概念与主题划分可直接对齐通用 Agent 知识点。"
+  },
+  {
+    "id": "hf-agents-course",
+    "title": "Hugging Face AI Agents Course",
+    "author": "Hugging Face",
+    "url": "https://huggingface.co/learn/agents-course",
+    "type": "course",
+    "language": "en",
+    "retrieved_at": "2026-12-18",
+    "summary": "免费英文 Agent 课程：Agent Loop 基础、smolagents、LlamaIndex、LangGraph、Agentic RAG 与评估，带练习与最终挑战。",
+    "key_topics": [
+      "Agent 基础概念与 Agent Loop",
+      "框架实作：smolagents / LlamaIndex / LangGraph",
+      "Agentic RAG",
+      "评估（Eval）与最终挑战"
+    ],
+    "notes": "英文为主；练习依赖外部模型额度。"
+  },
+  {
+    "id": "deeplearning-ai-agentic-ai",
+    "title": "DeepLearning.AI - Agentic AI",
+    "author": "DeepLearning.AI",
+    "url": "https://www.deeplearning.ai/courses/agentic-ai/",
+    "type": "course",
+    "language": "en",
+    "retrieved_at": "2026-12-18",
+    "summary": "从零实践 Agent 设计方法：reflection、tool use、planning、multi-agent、错误分析与组件级评估。",
+    "key_topics": [
+      "Reflection / Tool Use / Planning 设计模式",
+      "Multi-Agent 协作",
+      "错误分析与组件级评估（Eval）"
+    ],
+    "notes": "视频可旁听；证书与作业需付费。"
+  },
+  {
+    "id": "langchain-academy",
+    "title": "LangChain Academy",
+    "author": "LangChain",
+    "url": "https://academy.langchain.com/",
+    "type": "course",
+    "language": "en",
+    "retrieved_at": "2026-12-18",
+    "summary": "LangChain / LangGraph / Deep Agents 官方免费课程：StateGraph、状态与记忆、HITL、子图、长期记忆、部署与可观测性（LangSmith）。",
+    "key_topics": [
+      "Introduction to LangChain（模型、工具、短期记忆、多模态）",
+      "Introduction to LangGraph（StateGraph、State 与 Memory、HITL、子图、长期记忆、部署）",
+      "Deep Agents（工作清单、文件、子 Agent）",
+      "LangSmith 可观测性与评估"
+    ],
+    "notes": "偏 LangChain/LangGraph 生态；概念可迁移，接口以官方现行文档为准。"
+  },
+  {
+    "id": "awesome-agentic-ai-zh",
+    "title": "awesome-agentic-ai-zh 课程地图",
+    "author": "ljwl 等开源贡献者",
+    "url": "https://github.com/ljwl/awesome-agentic-ai-zh",
+    "type": "article",
+    "language": "zh-CN",
+    "retrieved_at": "2026-12-18",
+    "summary": "中文 Agent 课程/资料地图：对比多门课程的语言、费用、产出与适用目标，帮助挑选主线。",
+    "key_topics": [
+      "课程地图与选课建议（HF、Microsoft、Datawhale、DeepLearning.AI、LangChain Academy 等）",
+      "证书、徽章、认证考试的区分",
+      "按学习目的选择资料"
+    ],
+    "notes": "第三方整理，信息随时间变动；以各课程官方页面为准。"
+  },
+  {
+    "id": "anthropic-building-effective-agents",
+    "title": "Building Effective Agents",
+    "author": "Anthropic",
+    "url": "https://www.anthropic.com/research/building-effective-agents",
+    "type": "article",
+    "language": "en",
+    "retrieved_at": "2026-12-18",
+    "summary": "被大量 Agent 路线引用的设计文章：区分 Workflow 与 Agent，总结常见工作流模式（提示链、路由、并行、编排者-执行者、评估者-优化者）与 Agent 的适用边界。",
+    "key_topics": [
+      "Workflow 与 Agent 的区别",
+      "常见工作流模式与何时用 Agent",
+      "简单优先、按需增加复杂度",
+      "工具设计与 Human-in-the-Loop 边界"
+    ],
+    "notes": "英文原文；本仓库只做要点提炼。"
+  },
+  {
+    "id": "anthropic-context-engineering",
+    "title": "Effective context engineering for AI agents",
+    "author": "Anthropic",
+    "url": "https://www.anthropic.com/research/effective-context-engineering-for-ai-agents",
+    "type": "article",
+    "language": "en",
+    "retrieved_at": "2026-12-18",
+    "summary": "上下文工程专题：在有限注意力预算下管理上下文，讨论压缩、结构化笔记、按需加载与上下文腐烂等问题。",
+    "key_topics": [
+      "上下文是有限资源：最小必要信息集",
+      "Compaction（压缩）、结构化笔记、子 Agent 隔离",
+      "渐进式披露 / 按需加载",
+      "上下文污染、上下文腐烂的成因与缓解"
+    ],
+    "notes": "由鱼皮学习路线推荐；英文原文。"
+  },
+  {
+    "id": "csdn-agent-qa",
+    "title": "AI Agent 基础概念（面试八股文）/ Agent 面试八股文系列",
+    "author": "CSDN 社区作者（多篇）",
+    "url": "https://agent.csdn.net/6a64213810ee7a33f29240e3.html",
+    "type": "question-bank",
+    "language": "zh-CN",
+    "retrieved_at": "2026-12-18",
+    "summary": "社区整理的 Agent 面试八股：Agent 定义与架构、记忆分层、规划与反思、工具 Schema、检索与评估等；内容有重叠且质量参差，仅作为题目线索。",
+    "key_topics": [
+      "Agent 定义、组成与工作流",
+      "记忆分层设计（工作记忆/会话摘要/长期记忆）",
+      "规划与执行是否拆模型、反思是否必须",
+      "工具调用与 Schema 设计",
+      "Agent 评估指标"
+    ],
+    "notes": "二手资料，仅用于交叉验证考点与补充题目线索；具体结论以官方文档/课程为准。"
+  }
+]

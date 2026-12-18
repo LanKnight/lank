@@ -6,16 +6,45 @@
   - category:      工具分类（file / command / system / todo / plan / question / memory）
   - danger_level:  危险等级（0=只读 1=写文件 2=破坏性 3=执行命令）
   - approval:      确认策略（"none" 自动 / "confirm" 询问 / "whitelist" 白名单免确认）
+  - terminal:      是否终结型工具（成功后工具循环立即结束）
+  - untrusted_output: 输出是否按不可信外部数据处理（默认 True；喂回模型时会被
+                     包裹不可信标记，防间接提示词注入；控制类/本地计算工具设 False）
+  - metadata:      扩展元数据（如 MCP 工具的 mcp_server / mcp_tool 来源）
+  - timeout:       单工具超时秒数（None/0 表示不额外计时；由线程 join 检测，
+                   无法强杀阻塞线程，外部调用仍应有协议级超时）
+  - retryable:     工具失败是否可能瞬时恢复（需同时 readonly 或 idempotent 才会自动重试）
+  - readonly:      只读工具（无副作用）
+  - idempotent:    幂等工具（重复调用结果一致；只读工具默认视为幂等）
 """
 
+import hashlib
 import json
+import threading
+import time
+from collections import OrderedDict
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
-from ..config import get_config
+from ..config import get_config, get_working_dir
 from ..logs import get_logger
+from .errors import (
+    ToolError,
+    ToolErrorInfo,
+    ToolTimeoutError,
+    WorkspaceSandboxError,
+)
 
 logger = get_logger("tools")
+
+
+def _emit_trace(event_type: str, data: Dict[str, Any]) -> None:
+    """向当前活动 run 的 trace 发事件（无活动 trace 时静默 no-op）"""
+    try:
+        from ..agent.trace import emit_event
+        emit_event(event_type, data)
+    except Exception:
+        pass
 
 # 工具注册表
 _tool_registry: Dict[str, Dict[str, Any]] = {}
@@ -60,6 +89,13 @@ def register_tool(
     category: str = "misc",
     danger_level: int = 0,
     approval: str = "",
+    terminal: bool = False,
+    untrusted_output: bool = True,
+    metadata: Optional[Dict[str, Any]] = None,
+    timeout: Optional[float] = None,
+    retryable: bool = False,
+    readonly: bool = False,
+    idempotent: Optional[bool] = None,
 ) -> None:
     """注册一个工具
 
@@ -72,9 +108,22 @@ def register_tool(
         category: 工具分类
         danger_level: 危险等级 0-3
         approval: 确认策略 none/confirm/whitelist；缺省由 requires_approval 推导
+        terminal: 终结型工具——执行成功后工具循环立即结束，不再多请求一轮最终回复
+        untrusted_output: 输出是否为不可信外部内容（默认 True，喂回模型时加边界标记）
+        metadata: 扩展元数据（如 MCP 工具来源），不进入 schema
+        timeout: 单工具超时秒数（None/0 不限；超时返回结构化 timeout 错误）
+        retryable: 失败是否可重试（执行层还要求 readonly 或 idempotent 才真正重试）
+        readonly: 是否只读工具
+        idempotent: 是否幂等；None 时只读工具视为幂等，其余为 False
     """
     if not approval:
         approval = "confirm" if requires_approval else "none"
+    try:
+        timeout_value: Optional[float] = float(timeout) if timeout not in (None, "") else None
+        if timeout_value is not None and timeout_value <= 0:
+            timeout_value = None
+    except (TypeError, ValueError):
+        timeout_value = None
     _tool_registry[name] = {
         "name": name,
         "description": description,
@@ -84,8 +133,24 @@ def register_tool(
         "category": category,
         "danger_level": danger_level,
         "approval": approval,
+        "terminal": terminal,
+        "untrusted_output": bool(untrusted_output),
+        "metadata": dict(metadata or {}),
+        "timeout": timeout_value,
+        "retryable": bool(retryable),
+        "readonly": bool(readonly),
+        "idempotent": bool(readonly) if idempotent is None else bool(idempotent),
     }
     _invalidate_tool_cache()
+
+
+def unregister_tool(name: str) -> bool:
+    """注销一个工具（MCP 重载/测试清理用；内置工具一般不需要）"""
+    if name in _tool_registry:
+        del _tool_registry[name]
+        _invalidate_tool_cache()
+        return True
+    return False
 
 
 def _invalidate_tool_cache() -> None:
@@ -100,33 +165,45 @@ def get_tool(name: str) -> Optional[Dict[str, Any]]:
     return _tool_registry.get(name)
 
 
-def get_all_tools() -> List[Dict[str, Any]]:
-    """获取所有工具信息（用于 API 调用；缓存，注册后不变）"""
+def get_tool_names() -> List[str]:
+    """所有已注册工具名（保持注册顺序，保证工具 schema 前缀稳定利于上下文缓存）"""
+    return list(_tool_registry.keys())
+
+
+def get_all_tools(tool_names: Optional[Iterable[str]] = None) -> List[Dict[str, Any]]:
+    """获取工具 schema（用于 API 调用；缓存，注册后不变）
+
+    Args:
+        tool_names: 只下发指定工具（按注册顺序过滤）；None 表示全部。
+                    按阶段裁剪可显著减少每次请求重复下发的 schema token。
+    """
     global _tool_schema_cache
-    if _tool_schema_cache is not None:
-        return list(_tool_schema_cache)
-    tools = []
-    for name, info in _tool_registry.items():
-        tools.append({
-            "type": "function",
-            "function": {
-                "name": name,
-                "description": info["description"],
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        p["name"]: {
-                            "type": p.get("type", "string"),
-                            "description": p.get("description", ""),
-                        }
-                        for p in info["parameters"]
+    if _tool_schema_cache is None:
+        tools = []
+        for name, info in _tool_registry.items():
+            tools.append({
+                "type": "function",
+                "function": {
+                    "name": name,
+                    "description": info["description"],
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            p["name"]: {
+                                "type": p.get("type", "string"),
+                                "description": p.get("description", ""),
+                            }
+                            for p in info["parameters"]
+                        },
+                        "required": [p["name"] for p in info["parameters"] if p.get("required", True)],
                     },
-                    "required": [p["name"] for p in info["parameters"] if p.get("required", True)],
                 },
-            },
-        })
-    _tool_schema_cache = tools
-    return list(tools)
+            })
+        _tool_schema_cache = tools
+    if tool_names is None:
+        return list(_tool_schema_cache)
+    wanted = set(tool_names)
+    return [t for t in _tool_schema_cache if t["function"]["name"] in wanted]
 
 
 def get_tool_descriptions() -> str:
@@ -182,29 +259,259 @@ def _truncate_result(result: str, limit: Optional[int] = None) -> str:
     return smart_truncate(result, limit)
 
 
+# 幂等写工具的结果缓存（key = 工具名 + 工作目录 + 规范化参数；仅缓存成功结果）
+_idempotency_cache: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+_idempotency_lock = threading.Lock()
+
+
+def _idempotency_key(name: str, arguments: Dict[str, Any]) -> str:
+    try:
+        canonical = json.dumps(arguments, ensure_ascii=False, sort_keys=True, default=str)
+    except Exception:
+        canonical = str(arguments)
+    try:
+        workspace = str(get_working_dir())
+    except Exception:
+        workspace = ""
+    raw = f"{name}\0{workspace}\0{canonical}".encode("utf-8", errors="replace")
+    return hashlib.sha256(raw).hexdigest()[:32]
+
+
+def _idempotency_get(key: str, ttl: float, now: float) -> Optional[str]:
+    with _idempotency_lock:
+        entry = _idempotency_cache.get(key)
+        if not entry:
+            return None
+        if now - float(entry.get("created_at", 0.0)) > ttl:
+            _idempotency_cache.pop(key, None)
+            return None
+        _idempotency_cache.move_to_end(key)
+        return str(entry.get("output", ""))
+
+
+def _idempotency_put(key: str, output: str, max_entries: int) -> None:
+    with _idempotency_lock:
+        _idempotency_cache[key] = {"output": output, "created_at": time.time()}
+        _idempotency_cache.move_to_end(key)
+        limit = max(1, int(max_entries or 256))
+        while len(_idempotency_cache) > limit:
+            _idempotency_cache.popitem(last=False)
+
+
+def clear_tool_idempotency_cache() -> None:
+    """清空幂等结果缓存（测试/运维用）"""
+    with _idempotency_lock:
+        _idempotency_cache.clear()
+
+
+def tool_idempotency_cache_size() -> int:
+    with _idempotency_lock:
+        return len(_idempotency_cache)
+
+
+@dataclass
+class ToolExecutionResult:
+    """结构化工具执行结果（execute_tool_result 返回；execute_tool 兼容包装它）"""
+    ok: bool
+    output: str = ""
+    error: Optional[ToolErrorInfo] = None
+    tool: str = ""
+    attempts: int = 1
+    duration_ms: int = 0
+    cached: bool = False
+
+    def text(self) -> str:
+        if self.ok:
+            return self.output
+        return self.error.format() if self.error is not None else ""
+
+
+def _run_with_timeout(info: Dict[str, Any], arguments: Dict[str, Any]) -> Any:
+    """按工具 timeout 元数据执行：超时抛 ToolTimeoutError
+
+    说明：Python 线程无法被强杀，这里的超时是「等待上限」——超时后立即返回
+    结构化 timeout 错误，后台守护线程可能继续运行到自然结束。外部调用
+    （如 MCP / 命令子进程）仍应自带协议级/进程级超时。
+    """
+    func = info["function"]
+    timeout = info.get("timeout")
+    if not timeout:
+        return func(**arguments)
+    box: Dict[str, Any] = {}
+
+    def _target() -> None:
+        try:
+            box["value"] = func(**arguments)
+        except BaseException as e:  # noqa: BLE001 - 原样带回调用线程
+            box["error"] = e
+
+    t = threading.Thread(target=_target, daemon=True,
+                         name=f"lank-tool-{info.get('name', '')}")
+    t.start()
+    t.join(float(timeout))
+    if t.is_alive():
+        raise ToolTimeoutError(float(timeout), info.get("name", ""))
+    if "error" in box:
+        raise box["error"]
+    return box.get("value", "")
+
+
+def execute_tool_result(name: str, arguments: Dict[str, Any]) -> ToolExecutionResult:
+    """执行工具调用并返回结构化结果（错误码/提示/重试次数/耗时）
+
+    容错策略：
+      - 参数校验失败 / 未知工具 / 沙箱拒绝 → 不重试，返回对应 error.code；
+      - 工具声明 timeout 时按元数据限时等待，超时返回 code="timeout"（retryable=True）；
+      - 工具声明 retryable=True 且（readonly 或 idempotent）且失败 retryable 时，
+        按配置 tool_max_retries（默认 1，0=不重试）自动重试；非幂等工具不会自动重试，
+        防重复副作用；
+      - 工具可抛 `ToolError` 携带 code/hint/retryable 来做业务级错误分类。
+    """
+    started = time.time()
+
+    def _elapsed() -> int:
+        return int((time.time() - started) * 1000)
+
+    info = get_tool(name)
+    if not info:
+        err = ToolErrorInfo("unknown_tool", f"未知工具 '{name}'",
+                            hint="请使用已注册的工具名")
+        return ToolExecutionResult(False, error=err, tool=name, attempts=1, duration_ms=0)
+
+    err_msg = _validate_arguments(info, arguments)
+    if err_msg:
+        logger.warning("工具 %s 参数校验失败: %s", name, err_msg)
+        return ToolExecutionResult(
+            False,
+            error=ToolErrorInfo("invalid_arguments", err_msg,
+                                hint="请检查参数名称与类型"),
+            tool=name, attempts=1, duration_ms=_elapsed(),
+        )
+
+    try:
+        max_retries = max(0, int(get_config("tool_max_retries", 1)))
+    except (TypeError, ValueError):
+        max_retries = 1
+    safe_retry = bool(info.get("readonly") or info.get("idempotent"))
+    max_attempts = (1 + max_retries) if (info.get("retryable") and safe_retry) else 1
+
+    # 幂等写工具结果缓存：重复调用（同工具 + 同工作区 + 同参数）直接返回成功结果，
+    # 避免模型重试/重复规划造成重复副作用；只读工具不缓存（防读到过期文件）
+    idem_key = ""
+    if info.get("idempotent") and not info.get("readonly"):
+        try:
+            idem_enabled = bool(get_config("tool_idempotency_enabled", True))
+        except Exception:
+            idem_enabled = False
+        if idem_enabled:
+            try:
+                ttl = float(get_config("tool_idempotency_ttl", 300) or 0)
+            except (TypeError, ValueError):
+                ttl = 300.0
+            if ttl > 0:
+                idem_key = _idempotency_key(name, arguments)
+                cached = _idempotency_get(idem_key, ttl, time.time())
+                if cached is not None:
+                    _emit_trace("tool_idempotent_hit", {
+                        "name": name, "key": idem_key, "chars": len(cached),
+                    })
+                    logger.info("幂等缓存命中: 工具 %s（跳过重复执行）", name)
+                    return ToolExecutionResult(
+                        True, output=cached, tool=name, attempts=1,
+                        duration_ms=_elapsed(), cached=True,
+                    )
+
+    last_error: Optional[ToolErrorInfo] = None
+    attempts = 0
+
+    for attempt in range(1, max_attempts + 1):
+        attempts = attempt
+        try:
+            result = _run_with_timeout(info, arguments)
+            text = str(result)
+            logger.info("工具调用: %s args=%s", name,
+                        json.dumps(arguments, ensure_ascii=False)[:300])
+            limit = int(get_config("tool_output_limit", 4096))
+            out = _truncate_result(text, limit)
+            if len(out) < len(text):
+                _emit_trace("tool_truncated", {
+                    "tool": name,
+                    "raw_chars": len(text),
+                    "kept_chars": len(out),
+                    "limit": limit,
+                })
+            if idem_key:
+                try:
+                    max_entries = int(get_config("tool_idempotency_cache_max", 256) or 256)
+                except (TypeError, ValueError):
+                    max_entries = 256
+                _idempotency_put(idem_key, out, max_entries)
+            return ToolExecutionResult(
+                True, output=out, tool=name, attempts=attempt, duration_ms=_elapsed(),
+            )
+        except WorkspaceSandboxError as e:
+            # 工作区沙箱拒绝：fail-closed（ok=False）并写入 trace 供回放/审计
+            logger.warning("工作区沙箱拒绝: 工具 %s 访问越界路径 %s", name, e.path)
+            _emit_trace("sandbox_denied", {
+                "tool": name,
+                "path": e.path,
+                "workspace": e.workspace,
+                "reason": e.reason,
+            })
+            return ToolExecutionResult(
+                False,
+                error=ToolErrorInfo("sandbox_denied", f"⛔ {e}"),
+                tool=name, attempts=attempt, duration_ms=_elapsed(),
+            )
+        except ToolTimeoutError as e:
+            last_error = ToolErrorInfo(
+                "timeout",
+                f"工具执行超时（{e.timeout:g}s）: {name}",
+                hint="可检查工具 timeout 元数据或外部服务状态；仅只读/幂等且 retryable 的工具会自动重试",
+                retryable=True,
+            )
+            logger.warning("工具 %s 执行超时（%.2fs）", name, e.timeout)
+        except ToolError as e:
+            last_error = e.info
+            logger.warning("工具 %s 返回错误 [%s]: %s", name,
+                           last_error.code, last_error.message)
+        except Exception as e:
+            logger.exception("工具 %s 执行异常", name)
+            last_error = ToolErrorInfo(
+                "execution_error",
+                f"工具执行错误: {e}",
+                retryable=bool(info.get("retryable")),
+            )
+
+        if attempt < max_attempts and last_error is not None and last_error.retryable:
+            logger.warning("工具 %s 第 %d 次失败，准备重试（最多 %d 次）: [%s] %s",
+                           name, attempt, max_attempts - 1,
+                           last_error.code, last_error.message)
+            _emit_trace("tool_retry", {
+                "name": name,
+                "attempt": attempt,
+                "max_attempts": max_attempts,
+                "error_code": last_error.code,
+                "message": last_error.message[:200],
+            })
+            continue
+        break
+
+    if last_error is None:
+        last_error = ToolErrorInfo("execution_error", "工具执行失败（未知错误）")
+    return ToolExecutionResult(
+        False, error=last_error, tool=name, attempts=attempts, duration_ms=_elapsed(),
+    )
+
+
 def execute_tool(name: str, arguments: Dict[str, Any]) -> Tuple[bool, str]:
-    """执行工具调用
+    """执行工具调用（兼容旧接口：返回 (ok, text)；结构化错误用 execute_tool_result）
 
     Returns:
         (success, result_message)
     """
-    info = get_tool(name)
-    if not info:
-        return False, f"错误: 未知工具 '{name}'"
-
-    err = _validate_arguments(info, arguments)
-    if err:
-        logger.warning("工具 %s 参数校验失败: %s", name, err)
-        return False, f"错误: {err}"
-
-    try:
-        result = info["function"](**arguments)
-        text = str(result)
-        logger.info("工具调用: %s args=%s", name, json.dumps(arguments, ensure_ascii=False)[:300])
-        return True, _truncate_result(text)
-    except Exception as e:
-        logger.exception("工具 %s 执行异常", name)
-        return False, f"工具执行错误: {e}"
+    res = execute_tool_result(name, arguments)
+    return res.ok, res.text()
 
 
 def needs_approval(name: str) -> bool:
@@ -336,3 +643,6 @@ from . import system
 from . import todo_tools
 from . import plan_tools
 from . import memory_tools
+from . import kb_tools
+from . import subagent_tools
+from . import skill_tools

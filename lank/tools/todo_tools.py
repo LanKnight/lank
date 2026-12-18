@@ -140,6 +140,7 @@ register_tool(
         {"name": "task", "type": "string", "description": "任务描述"},
         {"name": "priority", "type": "string", "description": "优先级: high/medium/low", "required": False},
     ],
+    untrusted_output=False,
 )
 
 register_tool(
@@ -149,6 +150,8 @@ register_tool(
     parameters=[
         {"name": "status", "type": "string", "description": "筛选: all/pending/done", "required": False},
     ],
+    untrusted_output=False,
+    readonly=True,
 )
 
 register_tool(
@@ -158,6 +161,7 @@ register_tool(
     parameters=[
         {"name": "todo_id", "type": "integer", "description": "待办事项 ID"},
     ],
+    untrusted_output=False,
 )
 
 register_tool(
@@ -167,4 +171,5 @@ register_tool(
     parameters=[
         {"name": "todo_id", "type": "integer", "description": "待办事项 ID"},
     ],
+    untrusted_output=False,
 )

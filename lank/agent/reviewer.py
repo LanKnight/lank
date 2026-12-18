@@ -13,9 +13,9 @@ import json
 from typing import Any, Dict, List, Optional
 
 from ..logs import get_logger
-from ..tools import get_tool_descriptions
 from .context import get_current_loop
 from .prompts import get_review_prompt
+from .toolset import REVIEW_PHASE_TOOLS
 from .types import Plan, ReviewVerdict, StepStatus
 
 logger = get_logger("agent.reviewer")
@@ -31,11 +31,14 @@ class Reviewer:
         """审核计划是否可交付。返回 None 表示审核过程失败或模型未提交判定"""
         steps_text = self._format_steps(plan)
         review_prompt = get_review_prompt(plan.goal, plan.review_criteria, steps_text)
-        prompt = review_prompt + "\n\n" + get_tool_descriptions()
+        prompt = review_prompt  # 工具 schema 由 API 原生下发，不再重复描述
 
         messages = [{"role": "user", "content": "请审核本任务是否可交付"}]
         try:
-            success, _, messages = self.client.complete(messages, system_prompt=prompt)
+            success, _, messages = self.client.complete(
+                messages, system_prompt=prompt,
+                tool_names=list(REVIEW_PHASE_TOOLS),
+            )
         except Exception as e:
             logger.exception("审核请求失败")
             return None

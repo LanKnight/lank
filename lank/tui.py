@@ -8,6 +8,8 @@ TUI 全屏聊天界面 - 输入框固定底部，消息内容向上滚动（可�
   - 工具确认 / 提问通过线程事件桥接（UI 线程 ↔ AI 线程）
 """
 
+from __future__ import annotations
+
 import threading
 import time
 from collections import OrderedDict

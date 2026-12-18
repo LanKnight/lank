@@ -12,6 +12,13 @@ from .types import (
     Step,
     StepStatus,
 )
+from .budget import BudgetExceeded, RunBudget
+from .interaction import (
+    AutoInteraction,
+    CallbackInteraction,
+    Interaction,
+    QueuedInteraction,
+)
 from .loop import AgentLoop, AgentCallbacks
 
 __all__ = [
@@ -24,4 +31,10 @@ __all__ = [
     "StepStatus",
     "AgentLoop",
     "AgentCallbacks",
+    "RunBudget",
+    "BudgetExceeded",
+    "Interaction",
+    "CallbackInteraction",
+    "AutoInteraction",
+    "QueuedInteraction",
 ]

@@ -193,25 +193,42 @@ def record_session(messages_count: int, tool_calls: int = 0) -> None:
 
 
 def record_token_usage(prompt_tokens: int, completion_tokens: int,
-                        total_tokens: Optional[int] = None) -> None:
-    """累加并落盘 token 用量（来自 API 响应的 usage）"""
+                        total_tokens: Optional[int] = None,
+                        cached_tokens: int = 0) -> None:
+    """累加并落盘 token 用量（来自 API 响应的 usage；cached_tokens 为 prompt cache 命中）"""
     prompt_tokens = int(prompt_tokens or 0)
     completion_tokens = int(completion_tokens or 0)
     if total_tokens is None:
         total_tokens = prompt_tokens + completion_tokens
     total_tokens = int(total_tokens or 0)
+    cached_tokens = max(0, int(cached_tokens or 0))
     if total_tokens <= 0:
         return
     stats = _load_stats()
     stats["total_prompt_tokens"] = stats.get("total_prompt_tokens", 0) + prompt_tokens
     stats["total_completion_tokens"] = stats.get("total_completion_tokens", 0) + completion_tokens
     stats["total_tokens"] = stats.get("total_tokens", 0) + total_tokens
+    if cached_tokens:
+        stats["total_cached_tokens"] = stats.get("total_cached_tokens", 0) + cached_tokens
     today = datetime.now().strftime("%Y-%m-%d")
     day = stats.setdefault("daily_stats", {}).setdefault(
         today, {"sessions": 0, "messages": 0, "tool_calls": 0}
     )
     day["tokens"] = day.get("tokens", 0) + total_tokens
+    if cached_tokens:
+        day["cached_tokens"] = day.get("cached_tokens", 0) + cached_tokens
     _save_stats(stats)
+
+
+def get_today_tokens() -> int:
+    """今日已用 token 总量（读取 stats.json 的 daily_stats，供每日配额检查）"""
+    try:
+        stats = _load_stats()
+        today = datetime.now().strftime("%Y-%m-%d")
+        day = (stats.get("daily_stats") or {}).get(today) or {}
+        return int(day.get("tokens", 0) or 0)
+    except Exception:
+        return 0
 
 
 def get_stats_summary() -> str:
@@ -238,6 +255,11 @@ def get_stats_summary() -> str:
             f"Token 用量: 输入 {stats.get('total_prompt_tokens', 0):,} / "
             f"输出 {stats.get('total_completion_tokens', 0):,} / 合计 {total_tokens:,}"
         )
+    cached_total = stats.get("total_cached_tokens", 0)
+    if cached_total:
+        prompt_total = stats.get("total_prompt_tokens", 0)
+        rate = cached_total / prompt_total * 100 if prompt_total else 0.0
+        lines.append(f"缓存命中: {cached_total:,} tokens（占输入 {rate:.1f}%）")
     lines.append("")
     
     # 最近 7 天统计

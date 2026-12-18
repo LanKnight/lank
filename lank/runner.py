@@ -179,9 +179,21 @@ def run_task(task_arg: str, cwd: Optional[str] = None) -> int:
     # （逐次用量已由 AIClient 在每次响应时增量落盘到 stats.json，此处不再累加以免重复计数）
     try:
         console.print(f"\n[bold]📊 本次用量:[/bold] {client.usage_summary()}")
+        _labels = {"plan": "规划", "act": "执行", "review": "审核"}
+        _parts = []
+        for _key in ("plan", "act", "review"):
+            _u = (getattr(result, "usage", None) or {}).get(_key) or {}
+            if _u.get("total_tokens"):
+                _parts.append(f"{_labels[_key]} {_u['total_tokens']:,}")
+        if _parts:
+            console.print(f"[dim]   分阶段 token: {' / '.join(_parts)}[/dim]")
     except Exception:
         pass
 
+    if getattr(result, "run_id", ""):
+        console.print(
+            f"[dim]任务轨迹: {result.run_id}（回放: lank runs show {result.run_id}）[/dim]"
+        )
     if not result.success:
         console.print("[yellow]⚠️ 任务未完全成功（详见上方审核结论）[/yellow]")
         return 1

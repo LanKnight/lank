@@ -37,6 +37,19 @@ def print_help():
   lank tui             启动 TUI 聊天界面（支持 /ai 切换 AI 模式）
   lank ai [问题]       启动 AI 聊天界面（可带初始问题）
   lank run <任务>      非交互自动执行一整段任务（文件路径或文本，可选 --cwd DIR）
+  lank runs [list]     查看最近的任务轨迹（trace）
+  lank runs show <id>  回放指定任务的完整事件流（--json 输出原始事件）
+  lank resume <id>     恢复被中止/中断的任务（--cwd DIR 指定工作目录）
+  lank eval [suite]    运行评测集（任务集+断言，输出通过率/耗时/token 并与上次对比）
+  lank memory explain <查询>  解释记忆检索打分与注入内容（--json / --full）
+  lank mcp list        查看已配置的 MCP 服务器与发现的工具（--json）
+  lank mcp tools [名称] 查看 MCP 工具注册名/描述/参数（--json）
+  lank kb ingest <路径> 导入文件/目录到本地 RAG 知识库（--title/--id/--no-recursive）
+  lank kb search <查询> 检索知识库并显示带引用片段（--top-k N / --json）
+  lank kb list         查看知识库文档（--json）
+  lank kb clear --yes  清空知识库
+  lank skill list      查看本地技能索引（~/.lank/skills/<名称>/SKILL.md；--json）
+  lank skill show <名称> 查看技能完整流程（--json）
   lank set             交互式配置向导
   lank set show        查看当前配置
   lank set reset       重置配置
@@ -435,6 +448,15 @@ def cli(argv: Optional[List[str]] = None) -> int:
 
     cmd = argv[0]
 
+    # 需要调用工具的入口：先连接配置的 MCP 服务器并注册外部工具
+    # （无配置时零开销；服务器失败只记录日志，不影响主流程）
+    if cmd in ("tui", "ai", "run", "resume", "eval"):
+        try:
+            from .mcp_client import ensure_mcp_loaded
+            ensure_mcp_loaded()
+        except Exception:
+            pass
+
     if cmd == "tui":
         return run_tui()
 
@@ -444,6 +466,34 @@ def cli(argv: Optional[List[str]] = None) -> int:
 
     elif cmd == "run":
         return _run_headless(argv[1:])
+
+    elif cmd == "runs":
+        from .runs_cli import run_runs_command
+        return run_runs_command(argv[1:])
+
+    elif cmd == "resume":
+        from .resume_cli import run_resume_command
+        return run_resume_command(argv[1:])
+
+    elif cmd == "eval":
+        from .eval_cli import run_eval_command
+        return run_eval_command(argv[1:])
+
+    elif cmd == "memory":
+        from .memory_cli import run_memory_command
+        return run_memory_command(argv[1:])
+
+    elif cmd == "mcp":
+        from .mcp_cli import run_mcp_command
+        return run_mcp_command(argv[1:])
+
+    elif cmd == "kb":
+        from .kb_cli import run_kb_command
+        return run_kb_command(argv[1:])
+
+    elif cmd == "skill":
+        from .skill_cli import run_skill_command
+        return run_skill_command(argv[1:])
 
     elif cmd == "set":
         return run_set_command(argv[1:])

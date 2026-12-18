@@ -1,0 +1,176 @@
+[
+  {
+    "id": "qr-001",
+    "concept": "rag",
+    "difficulty": "basic",
+    "type": "qa",
+    "question": "什么是 RAG？它的离线和在线两阶段流程分别包含哪些步骤？",
+    "answer": "RAG（检索增强生成）是在生成前先从外部知识库检索相关证据，把证据放进上下文让模型基于证据回答，用来缓解知识过时、私有数据不可见与幻觉。离线阶段：加载/解析文档 → 清洗 → 切块 →（可选）Embedding → 建索引并存文本与元数据（来源/标题/序号）。在线阶段：查询理解/改写 → 检索候选 →（可选）Rerank → 拼装带编号的上下文 → 生成并要求按编号引用；证据不足时应拒答或说明。",
+    "key_points": [
+      "RAG=检索外部证据+基于证据生成",
+      "离线：加载→切块→索引/元数据",
+      "在线：检索→rerank→拼装→生成+引用",
+      "证据不足要拒答"
+    ],
+    "code_refs": [
+      "lank/kb.py",
+      "lank/tools/kb_tools.py",
+      "lank/kb_cli.py"
+    ],
+    "source_ids": ["yupi-ai-route", "hello-agents", "ms-agents-beginners"],
+    "tags": ["rag", "retrieval"]
+  },
+  {
+    "id": "qr-002",
+    "concept": "rag",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "切块（chunking）有哪些常见策略？块大小和 overlap 如何权衡？lank 怎么切？",
+    "answer": "常见策略有固定长度切块、按段落/标题/代码块等结构切块、语义切块、父子块（小块建索引检索、大块提供上下文）。块太大噪声多、成本高、注意力被稀释；太小会丢上下文与指代关系。overlap 让相邻块共享一部分边界内容，降低关键句被切断的概率，但也会增加索引体积与重复召回。lank 的 `chunk_text()` 段落优先合并，超长段落用滑窗切分，相邻块按 `kb_chunk_overlap`（默认 120）从上一块末尾取前缀，且每块不超过 `kb_chunk_size`（默认 800）；保留 `doc_id/title/source/chunk_index` 便于引用。",
+    "key_points": [
+      "固定长度/结构/语义/父子块",
+      "块大小权衡：噪声成本 vs 上下文完整",
+      "overlap 降低边界切断但增重复",
+      "lank：段落优先+滑窗+overlap+元数据"
+    ],
+    "code_refs": ["lank/kb.py"],
+    "source_ids": ["yupi-ai-route", "hello-agents"],
+    "tags": ["rag", "chunking"]
+  },
+  {
+    "id": "qr-003",
+    "concept": "rag",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "关键词检索、向量检索和混合检索各有什么优缺点？RAG 检索如何打分与可解释？",
+    "answer": "关键词检索（如 BM25/覆盖率）精确、可解释、零依赖，但不懂同义表达；向量检索基于语义相似度，能召回同义/跨表述内容，但可能不精确且依赖 embedding 后端；混合检索结合两者，必要时再加 Rerank 精排。常见做法是综合评分取 top_k，设置阈值并在无命中时拒答，而不是硬编。lank 默认用关键词覆盖率（英文词 + 中文 2-gram）加短语命中加权，开启 `kb_vector_enabled` 且本地 fastembed 可用时按 `0.7*keyword + 0.3*semantic` 混合；每条结果带 `explain`（keyword_relevance/phrase_match/semantic）与 `score`，并写入 trace 的 `kb_retrieve` 事件（含 citations）。",
+    "key_points": [
+      "关键词：精确可解释、同义词弱",
+      "向量：语义强、不精确且依赖后端",
+      "混合+Rerank，top_k/阈值/拒答",
+      "lank：explain 分量+kb_retrieve trace"
+    ],
+    "code_refs": ["lank/kb.py", "lank/memory/vector.py", "lank/agent/trace.py"],
+    "source_ids": ["yupi-ai-route", "hello-agents", "ms-agents-beginners"],
+    "tags": ["rag", "retrieval", "vector"]
+  },
+  {
+    "id": "qr-004",
+    "concept": "rag",
+    "difficulty": "advanced",
+    "type": "qa",
+    "question": "RAG 系统如何评估？检索侧和生成侧各看什么指标？为什么不能只看最终回答？",
+    "answer": "检索侧看是否召回正确证据：Hit Rate/Recall@k、MRR、NDCG、上下文精确率；生成侧看答案是否忠实于检索内容：faithfulness（无无依据断言）、answer relevance、引用准确率（引用的片段确实支持该结论），以及该拒答时是否正确拒答。只看最终回答无法区分是「没检索到」还是「检索到了但生成错」，也无法发现引用错配或幻觉。应构造固定问答集分别测检索与生成，并把 query/命中片段/引用写入 trace 便于回放定位。lank 已实现检索侧自动评测：`kb_eval.py` + `lank kb eval <dataset.json>` 在固定问答集上计算 Hit@k、Recall@k、MRR、NDCG@k、片段关键词覆盖和拒答（无命中）准确率，支持 thresholds 阈值判定和失败归因；生成侧忠实度/引用准确率仍需 LLM-as-judge 或人工评测。",
+    "key_points": [
+      "检索：Recall@k/MRR/NDCG/命中率",
+      "生成：忠实度/相关性/引用准确/拒答",
+      "固定问答集分层评估",
+      "lank：kb_eval.py + lank kb eval（Hit/Recall/MRR/NDCG/关键词/拒答 + thresholds）"
+    ],
+    "code_refs": ["lank/kb_eval.py", "lank/kb.py", "lank/kb_cli.py", "lank/agent/trace.py", "lank/eval_runner.py"],
+    "source_ids": ["hello-agents", "deeplearning-ai-agentic-ai", "ms-agents-beginners"],
+    "tags": ["rag", "evaluation"]
+  },
+  {
+    "id": "qapi-001",
+    "concept": "api-engineering",
+    "difficulty": "basic",
+    "type": "qa",
+    "question": "实现结构化输出有哪些常见方式？拿到 JSON 后还要做哪些处理？",
+    "answer": "常见方式：纯提示词约束、JSON mode（response_format=json_object）、JSON Schema（json_schema + strict）、强制工具调用（function calling）。拿到结果后还要去除模型偶尔加的 Markdown 代码块围栏、解析 JSON，并按 Schema 做最小校验（type/required/enum/items），失败返回可读错误或让模型修复重试。供应商不支持某个 response_format 时会返回 400，需要自动降级（如 json_schema → json_object → 仅提示词约束）而不是让任务直接失败。lank 的 `structured_complete()` 实现了这条链路，并把降级记录到 `structured_output_degraded` 事件。",
+    "key_points": [
+      "JSON mode / JSON Schema / 工具调用",
+      "去围栏、解析、Schema 最小校验",
+      "不支持时逐级降级",
+      "lank：structured_complete + 降级事件"
+    ],
+    "code_refs": ["lank/ai_client.py"],
+    "source_ids": ["yupi-ai-route", "hello-agents"],
+    "tags": ["api", "structured-output"]
+  },
+  {
+    "id": "qapi-002",
+    "concept": "api-engineering",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "什么是 Prompt Caching？怎样提高命中率？如何统计缓存收益？",
+    "answer": "Prompt Caching 是供应商缓存相同请求前缀的计算结果，命中后输入 token 更便宜、延迟更低。命中通常要求前缀完全一致，因此系统提示词、工具 schema 及其顺序要保持稳定，把变化大的用户输入、检索内容、时间戳放后面；按阶段裁剪固定工具集也有利于稳定前缀。统计上要读取缓存命中字段：OpenAI 用 `prompt_tokens_details.cached_tokens`，DeepSeek 用 `prompt_cache_hit_tokens`，计算命中率（cached/prompt）并落盘。lank 用 `extract_usage()` 统一解析、`record_token_usage(..., cached_tokens=)` 写入 stats.json，`/stats` 与 `usage_summary()` 显示缓存命中与占输入比例。",
+    "key_points": [
+      "缓存相同前缀→更便宜更快",
+      "前缀稳定、动态内容靠后、工具顺序稳定",
+      "OpenAI/DeepSeek 缓存字段不同",
+      "lank：extract_usage + stats 命中率"
+    ],
+    "code_refs": ["lank/ai_client.py", "lank/utils.py", "lank/agent/toolset.py"],
+    "source_ids": ["yupi-ai-route", "anthropic-context-engineering"],
+    "tags": ["api", "caching"]
+  },
+  {
+    "id": "qapi-003",
+    "concept": "api-engineering",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "模型 API 超时/失败时如何做重试与降级路由？哪些错误不应该重试或降级？",
+    "answer": "只重试可恢复错误：429 限流、5xx 服务端、连接失败、超时；采用指数退避并设置重试次数上限。400 参数/结构错误、401 认证失败、403、404 等确定性错误不应重试，其中认证失败也不应降级到备用模型（同一 Key 换模型仍失败）。重试耗尽后可按配置的备用模型列表降级：lank 的 `fallback_models` 在主模型失败且错误可降级时（如 429/5xx/模型不存在/上下文超限）切换备用模型，写 trace 的 `model_fallback` 事件，并在成功后粘性切换 `self.model`，避免每次先打主模型。再叠加熔断（连续失败达阈值后快速失败、冷却后 half-open 探测）、本地滑动窗口限流与每日 token 配额（lank 用 `resilience.py` + `api_blocked` trace 实现），以及按任务选模型/分布式全局限流。",
+    "key_points": [
+      "只重试 429/5xx/连接/超时，指数退避",
+      "4xx 确定性错误不重试，401 不降级",
+      "fallback_models 降级 + 粘性切换",
+      "熔断/限流/配额 + model_fallback/api_blocked trace"
+    ],
+    "code_refs": ["lank/ai_client.py", "lank/resilience.py", "lank/agent/trace.py"],
+    "source_ids": ["yupi-ai-route", "ms-agents-beginners"],
+    "tags": ["api", "reliability", "fallback"]
+  },
+  {
+    "id": "qapi-004",
+    "concept": "api-engineering",
+    "difficulty": "advanced",
+    "type": "qa",
+    "question": "流式调用的 token 统计为什么常常是 0？API 接入层还需要哪些工程细节？",
+    "answer": "OpenAI 兼容协议的流式响应末 chunk 默认不带 usage，需要在请求里加 `stream_options: {\"include_usage\": true}` 才会返回；部分兼容供应商不支持该参数会报 400，应去掉参数重试一次并记住降级。此外 API 接入层还要：统一解析 usage（含缓存命中）并增量落盘；错误分类型处理并翻译成可读提示；密钥脱敏（环境变量优先、错误信息不泄漏完整 Key/URL）；支持结构化输出降级；记录请求上下文构成/模型/降级事件到 trace 便于排障与成本分析。lank 在 `_accumulate_stream`、`_create_completion`、`extract_usage` 与 `_format_error` 中实现了这些点。",
+    "key_points": [
+      "流式需 stream_options.include_usage",
+      "不支持时去参降级重试",
+      "usage 统一解析（含缓存）与落盘",
+      "错误脱敏、可读化、trace 可观测"
+    ],
+    "code_refs": ["lank/ai_client.py", "lank/utils.py"],
+    "source_ids": ["yupi-ai-route", "hello-agents"],
+    "tags": ["api", "streaming", "observability"]
+  },
+  {
+    "id": "qapi-005",
+    "concept": "api-engineering",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "什么是熔断器、限流与配额？三态熔断如何工作？lank 怎么实现？",
+    "answer": "熔断器（Circuit Breaker）在三态间切换：closed 正常放行并统计失败；连续失败达到阈值后进入 open，冷却期内快速失败不再发起请求（避免雪崩和无效重试）；冷却结束进入 half-open 只放行一个探测请求，成功回到 closed，失败重新 open。限流控制单位时间内的请求速率（滑动窗口/令牌桶），超限立即拒绝并给出 retry_after；配额控制累计成本（如每日 token 总量），超限停止请求。lank 在 `resilience.py` 实现 `CircuitBreaker` 与 `RateLimiter`，AIClient 按模型维护熔断器（`circuit_breaker_threshold=5`、`circuit_breaker_cooldown=60`）、全局本地限流 `api_rate_limit_rpm`、每日 token 配额 `api_daily_token_quota`（`utils.get_today_tokens()` 读 stats.json 当日用量）；拦截时写 trace `api_blocked`（reason=circuit_open/rate_limit/quota）并输出可读中文错误。",
+    "key_points": [
+      "三态：closed → open（快速失败）→ half-open（单探测）→ closed/open",
+      "限流控速率（retry_after），配额控累计成本（每日 token）",
+      "熔断期间不发请求，有备用模型可降级",
+      "lank：resilience.py + 配置项 + utils.get_today_tokens + api_blocked trace"
+    ],
+    "code_refs": ["lank/resilience.py", "lank/ai_client.py", "lank/utils.py"],
+    "source_ids": ["yupi-ai-route", "hello-agents", "ms-agents-beginners"],
+    "tags": ["api", "reliability", "resilience"]
+  },
+  {
+    "id": "qapi-006",
+    "concept": "api-engineering",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "工具/写操作的幂等键与结果缓存如何设计？哪些操作不应该缓存？lank 怎么实现？",
+    "answer": "幂等键通常由「操作类型 + 作用域 + 规范化参数」稳定生成（或显式传入业务幂等键），服务端/工具层缓存成功结果并设置 TTL 与容量上限；重复调用命中缓存直接返回相同结果，不重复产生副作用；缓存键必须包含工作目录/租户等作用域防跨环境串用。只读操作不应缓存或需短 TTL（否则读到过期数据）；非幂等写操作（如追加/创建）不能靠缓存掩盖重复调用，更不能自动重试；持久化幂等键可落到数据库唯一约束/Redis 以支持跨进程。lank 在 `tools/__init__.py` 对 `idempotent=True` 且非只读工具按 `sha256(工具名+工作目录+规范化参数)` 缓存结果（`tool_idempotency_enabled`、`tool_idempotency_ttl=300`、`tool_idempotency_cache_max=256`），命中返回 `ToolExecutionResult.cached=True` 并写 trace `tool_idempotent_hit`；只读工具不缓存；缓存为进程内，重启失效。",
+    "key_points": [
+      "幂等键 = 操作 + 作用域 + 规范化参数（或业务显式 key）",
+      "缓存成功结果 + TTL + 容量上限；命中不重复副作用",
+      "只读不缓存（防过期读）；非幂等写不自动重试",
+      "lank：ToolExecutionResult.cached + tool_idempotent_hit trace；边界：进程内缓存"
+    ],
+    "code_refs": ["lank/tools/__init__.py", "lank/utils.py"],
+    "source_ids": ["yupi-ai-route", "hello-agents", "anthropic-building-effective-agents"],
+    "tags": ["api", "idempotency", "tool-calling"]
+  }
+]

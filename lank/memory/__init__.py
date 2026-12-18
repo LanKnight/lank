@@ -38,6 +38,7 @@ from .store import (
     update_profile,
 )
 from .retriever import (
+    explain_retrieval,
     get_relevant_context,
     search_facts,
     search_memories,
@@ -83,6 +84,7 @@ __all__ = [
     "PROFILE_FILE",
     # retriever
     "get_relevant_context",
+    "explain_retrieval",
     "search_memories",
     "search_summaries",
     "search_facts",

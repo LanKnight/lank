@@ -94,3 +94,8 @@ dmypy.json
 
 # pipx
 seed_isort_config
+
+# 本地 Agent / 工具运行产物
+.claude/
+.workbuddy/
+.test_mem_tmp/

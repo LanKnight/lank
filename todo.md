@@ -33,6 +33,30 @@
 - [x] **TUI 总结线程数据竞争**：守护线程改收历史快照，不再持有 live `ai_history` 引用；防重登记集合改有界 LRU
 - [x] **doctor 短 Key 脱敏**：`lank doctor` 对短 API Key 不再拼前后缀（几乎外泄全文），长 Key 只露首4末2
 
+## Agent 框架 / token 效率优化
+
+- [x] 按阶段裁剪工具 schema（`agent/toolset.py`）：PLAN 只给 submit_plan/ask_user、REVIEW 只给 submit_review、ACT 排除计划控制工具；各阶段提示词不再重复附 `get_tool_descriptions()`（每次请求省 2k~7k 字符）
+- [x] 终结型工具（submit_plan/step_done/submit_review）执行成功即结束工具循环，不再多请求一轮收尾文本（每个计划/每一步各省一次 API 往返）
+- [x] `ai_client` 首轮与循环内重复的工具执行逻辑合并为 `_execute_tool_calls`
+- [x] 规划阶段历史按字符预算裁剪（`planner_history_chars`，默认 8000）
+- [x] 分阶段 token 用量统计（AgentResult.usage，`lank run` 输出规划/执行/审核明细）
+- [x] 修复未安装 prompt_toolkit 时 `lank/tui.py` 因 `Buffer` 注解在导入期 NameError 崩溃（`from __future__ import annotations`）；TUI 测试在缺依赖时跳过
+
 ## 后续计划
 
-- AI 桌宠发展，环境意识，自主生活，荒地开垦
+- [x] **P0-1 可观测 trace**（`agent/trace.py` + `runs_cli.py`）：run 事件流落盘 `~/.lank/runs/<run_id>.jsonl`（run/阶段/计划/步骤/工具/审核/用量与耗时）；`lank runs list|show [--json]` 回放；`AgentResult.run_id`；测试 62 通过
+- [x] **P0-2 交互抽象（HITL 可插拔）**（`agent/interaction.py`）：`Interaction` 四决策点（计划确认/工具审批/提问/终审）；`CallbackInteraction` 兼容 TUI/runner；`AutoInteraction`；`QueuedInteraction` 排队等待外部回传（超时安全默认）；`confirm_tool` 注入 AIClient（不再共用 on_tool_call、fail-closed）；审批事件写 trace；测试 67 通过
+- [x] **P0-3 `lank eval` 任务级评测**（`eval_runner.py` + `eval_cli.py` + `evals/smoke.json`）：独立工作区跑 AgentLoop；断言 file_exists/file_contains/file_not_contains/command；报告通过率/耗时/token + 与上次对比；历史 `~/.lank/evals/<suite>.jsonl`；`--json`/`--keep`/`--task`/`--model`；`working_dir_override` 进程内隔离工作区；测试 72 通过
+- [x] **P1-1 上下文与记忆可解释性**：`llm_request` 事件（system/tools/messages 字符构成）、`tool_truncated` 事件、`memory_retrieve`/`memory_inject` 事件、`explain_retrieval` + `lank memory explain`（评分分量/入选明细/注入文本）；测试 79 通过
+- [x] **P1-2 任务级预算与超时**：配置 `run_max_tokens` / `run_timeout_seconds`（0=不限）；`agent/budget.py` `RunBudget` + ContextVar 在每次 API 请求前拦截；阶段边界与步骤间检查；超限保留已完成步骤、写 `run_aborted` 事件、返回 `success=False` + 中止说明；`lank runs` 展示中止原因；测试 83 通过
+- [x] **P1-3 断点恢复**：`agent/checkpoint.py` 状态落盘 `~/.lank/runs/<run_id>.state.json`；运行中每步/审核后持久化；预算中止保存 `paused`；`AgentLoop.resume(run_id)` 新 run 接续（跳过规划/确认、只跑 PENDING 步骤）；旧 run 标记 `resumed`+`resumed_by`；`lank runs` 标 `[可恢复]`/`[已接续->id]`；`lank resume <run_id> [--cwd DIR]`；trace 写 `plan_resumed`；测试 86 通过
+- [x] **P1-4 工作区沙箱与注入标记**：`tools/errors.py` + `file_ops._resolve_path` 默认拒绝工作区外路径（`..`/绝对路径/符号链接逃逸，`workspace_sandbox` 默认 true、`workspace_allow_outside` 例外）；拒绝写 trace `sandbox_denied`；`agent/untrusted.py` 给外部工具结果包裹 `<untrusted_tool_output>`（转义伪造闭合标签、控制类工具 `untrusted_output=False`、`untrusted_output_markers` 可关）并在三段提示词+默认系统提示词加安全声明；测试 92 通过
+- [x] **P1-5 MCP 客户端**：`mcp_client.py` stdio JSON-RPC 2.0（initialize/initialized、tools/list 分页、tools/call 超时、子进程清理）；`mcp_servers` 配置加载与失败隔离；工具注册为 `mcp__<server>__<tool>`（category=mcp、approval=confirm、untrusted_output=True、metadata 来源、JSON Schema→参数映射），仅 ACT 阶段可用；`mcp_cli.py` 提供 `lank mcp list|tools [--json]`；CLI 在 tui/ai/run/resume/eval 启动时自动加载；`tests/fake_mcp_server.py` 离线测试 97 通过
+- [x] **P2-1 最小 RAG 知识库**：`kb.py` 段落优先切块（滑窗/overlap/元数据）+ 持久化 `~/.lank/kb/index.json`（原子写+锁）+ 关键词/短语打分（中文 2-gram，`explain` 分量，可选本地向量）；`kb_ingest`/`kb_search`/`kb_list` 工具（ACT；ingest 走工作区沙箱并需确认；search 结果不可信标记）；`lank kb ingest|search|list|delete|clear --yes`；trace `kb_ingest`/`kb_retrieve`；测试 106 通过
+- [x] **P2-2 API 工程（模型层）**：`extract_usage` 解析 OpenAI/DeepSeek 缓存命中字段并落盘 `/stats`；`AIClient.total_cached_tokens` + 命中率摘要；`structured_complete`（json_schema→json_object→none 自动降级、代码块去围栏、轻量 Schema 校验、`structured_output_degraded` trace）；`fallback_models` 备用模型降级路由（`model_fallback` trace、粘性切换、401 不降级）
+- [x] **P2-3 工具级容错元数据与结构化错误**：`register_tool` 新增 `timeout/retryable/readonly/idempotent`（只读默认幂等；内置只读/幂等标注；MCP annotations 映射）；`execute_tool_result()` 返回 `ToolExecutionResult` + `ToolErrorInfo(code/message/hint/retryable)`，`execute_tool()` 兼容 `(bool,str)`；错误码 unknown/invalid_arguments/sandbox_denied/timeout/execution_error（MCP 分类）；timeout 元数据守护线程等待；仅只读或幂等且 retryable 工具按 `tool_max_retries=1` 自动重试并写 trace `tool_retry`，`tool_result` 记 `error_code/attempts`；失败结果不包不可信标记；测试 112 通过
+- [x] **P2-4 Subagent 与 Skill 式流程**：`subagent` 工具（独立上下文只传 task、仅回传摘要+统计、工具集排除递归/计划/提问、父 Interaction 审批、`subagent_max_depth` 深度护栏、`subagent_result_max_chars` 摘要上限、trace `subagent_start/end`）；`skills.py`（`~/.lank/skills/<名>/SKILL.md` frontmatter 解析、路径安全校验、索引注入 PLAN/EXEC/SUBAGENT/默认系统提示词、`load_skill`/`list_skills` 渐进加载、`lank skill list|show`、trace `skill_load`）；配置 `subagent_*`/`skill*`；测试 117 通过
+- [x] **P2-5 RAG 自动评测 / 韧性限流 / 幂等缓存 / Skill 引用**：`kb_eval.py`（Hit@k/Recall/MRR/NDCG@k/关键词覆盖/拒答准确率 + thresholds 阈值 + 失败用例归因）+ `lank kb eval <dataset.json> [--top-k] [--json]`；`resilience.py`（三态 `CircuitBreaker`、滑动窗口 `RateLimiter`、`QuotaExceeded`）+ AIClient 接入（`circuit_breaker_threshold/cooldown`、`api_rate_limit_rpm`、`api_daily_token_quota`、`utils.get_today_tokens`，拦截写 trace `api_blocked`）；幂等写工具结果缓存（`tool_idempotency_enabled/ttl/cache_max`，key=工具+工作目录+参数哈希，`ToolExecutionResult.cached` + trace `tool_idempotent_hit`）；`skills.py` 附带引用文件二级按需加载（`load_skill(name, reference=...)`、`references` 清单、路径/符号链接防护、`lank skill show --reference`）；测试 125 通过
+- [x] **P2 全部完成**（工具容错元数据 / RAG + 评测 / API 工程 + 韧性 / Subagent / Skill）
+- [ ] 内容侧与网页阶段：扩充求职向题库（框架对比、项目简历表达、模拟面试）→ 学习中心消费 `content/` 与 trace（后续在 lankhub 站点扩展，先只读参考）
+

@@ -8,6 +8,7 @@ import os
 import sys
 import threading
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -53,10 +54,44 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "review_prompt": "",            # 覆盖 REVIEW_PROMPT
     # ── 安全与上下文 ──
     "tool_output_limit": 4096,      # 工具结果截断字符数（喂回模型的文本是 token 大头，取精简值）
+    "tool_max_retries": 1,          # 可重试且只读/幂等工具失败后的自动重试次数（0=不重试）
     "cmd_output_limit": 6144,       # 命令输出截断字符数
     "cmd_timeout": 60,              # 命令超时秒数
     "cmd_allowlist": [],            # 命令白名单（可自动执行）
     "api_max_retries": 2,           # API 429/5xx 退避重试次数
+    "api_rate_limit_rpm": 0,        # 本地 API 速率限制：每分钟最大请求次数（0=不限）
+    "api_daily_token_quota": 0,     # 每日 token 用量配额（0=不限；按 stats.json 当日 tokens 检查）
+    "circuit_breaker_threshold": 5, # 同一模型连续失败多少次后熔断（<=0 关闭熔断）
+    "circuit_breaker_cooldown": 60, # 熔断冷却秒数（冷却后 half-open 允许探测一次）
+    "tool_idempotency_enabled": True,  # 幂等写工具结果缓存（重复调用直接返回缓存，不重复副作用）
+    "tool_idempotency_ttl": 300,       # 幂等结果缓存有效期（秒；0=不缓存）
+    "tool_idempotency_cache_max": 256, # 幂等结果缓存最大条目数
+    "workspace_sandbox": True,      # 文件工具工作区沙箱：拒绝访问工作区外路径（绝对路径/../符号链接逃逸）
+    "workspace_allow_outside": [],  # 沙箱例外：额外允许访问的目录（绝对路径或 ~ 路径列表）
+    "untrusted_output_markers": True,  # 工具结果包裹不可信标记（防间接提示词注入，配合系统提示词声明）
+    # ── MCP（Model Context Protocol）客户端 ──
+    "mcp_enabled": True,             # 是否加载 mcp_servers 中的外部 MCP 工具
+    "mcp_servers": {},               # {name: {command, args, cwd?, env?, enabled?}}；示例见 README / lank mcp --help
+    "mcp_connect_timeout": 20,       # MCP 握手与 tools/list 超时（秒）
+    "mcp_call_timeout": 60,          # MCP tools/call 单次超时（秒）
+    # ── 模型层 API 工程（P2）──
+    "fallback_models": [],           # 主模型重试耗尽后的备用模型列表（按序降级，成功后本实例粘性切换）
+    "structured_output_mode": "json_schema",  # 结构化输出起点：json_schema / json_object / none（400 自动降级）
+    "structured_output_strict": True,          # json_schema 模式是否传 strict=True
+    # ── 最小本地 RAG 知识库（P2）──
+    "kb_top_k": 5,                   # kb_search 默认返回片段数
+    "kb_chunk_size": 800,            # 切块最大字符数
+    "kb_chunk_overlap": 120,         # 相邻块重叠字符数
+    "kb_max_file_bytes": 2097152,    # 单文件大小上限（2MB，防大文件灌库）
+    "kb_vector_enabled": False,      # 是否叠加本地向量检索增强（复用 memory/vector.py，需 fastembed）
+    # ── Subagent 与 Skill 式流程（P2）──
+    "subagent_enabled": True,                # 是否允许 subagent 工具创建独立上下文子智能体
+    "subagent_max_depth": 1,                 # 子智能体嵌套深度上限（1=禁止递归委派）
+    "subagent_result_max_chars": 2000,       # 子智能体回传父级的摘要字符上限
+    "subagent_prompt": "",                   # 覆盖 SUBAGENT_PROMPT
+    "skills_enabled": True,                  # 是否加载 ~/.lank/skills 下的 SKILL.md 技能
+    "skill_index_max_chars": 1500,           # 注入系统提示词的技能索引字符上限
+    "skill_max_chars": 6000,                 # load_skill 读取完整流程的字符上限
     # ── 记忆系统 ──
     "memory_summary_max_chars": 2000,         # 会话摘要长度上限
     "memory_long_session_threshold": 20000,   # 触发长会话增量总结的 token 阈值
@@ -74,6 +109,10 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "memory_vector_enabled": False,           # 可选：本地向量嵌入增强检索（需 fastembed，未装自动降级）
     "memory_vector_model": "Xenova/all-MiniLM-L6-v2",  # 本地嵌入模型名（多语言可换 bge 系列）
     "max_step_context_chars": 120000,         # 单步工具循环消息累计字符预算护栏（防单步上下文失控）
+    "planner_history_chars": 8000,            # 规划阶段携带的历史对话字符预算（多轮对话防历史膨胀）
+    "trace_enabled": True,                    # 任务轨迹 trace 落盘（~/.lank/runs/<run_id>.jsonl，供回放/网页）
+    "run_max_tokens": 200000,                 # 单任务 token 预算上限（0=不限制；超限写 run_aborted 并保留已完成步骤）
+    "run_timeout_seconds": 1800,              # 单任务墙钟超时秒数（0=不限制）
 }
 
 
@@ -206,12 +245,34 @@ def set_config(key: str, value: Any) -> bool:
         return save_config(config)
 
 
+# 进程内工作目录覆盖（评测/网页多任务隔离用：不修改用户配置文件）
+_working_dir_override: Optional[str] = None
+
+
+@contextmanager
+def working_dir_override(path: str):
+    """临时覆盖 get_working_dir() 的返回值（退出上下文自动恢复）
+
+    评测（lank eval）需要在独立工作区跑任务，又不污染 ~/.lank/config.json 的 working_dir；
+    所有工具/执行器都通过 get_working_dir() 取目录，因此这里用进程内覆盖即可全局生效。
+    """
+    global _working_dir_override
+    prev = _working_dir_override
+    _working_dir_override = str(path)
+    try:
+        yield _working_dir_override
+    finally:
+        _working_dir_override = prev
+
+
 def get_working_dir() -> str:
     """获取当前工作目录
-    
-    优先使用 os.getcwd()（命令执行时的当前目录），
-    如果配置中设置了 working_dir 且不为空，则使用配置值。
+
+    优先级：进程内临时覆盖（working_dir_override，评测用）> 配置 working_dir（若存在）
+    > os.getcwd()
     """
+    if _working_dir_override:
+        return _working_dir_override
     config = load_config()
     configured_dir = config.get("working_dir", "")
     if configured_dir and os.path.isdir(configured_dir):

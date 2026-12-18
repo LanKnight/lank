@@ -540,7 +540,7 @@ score = relevance × w_relevance + freshness × w_freshness + importance × w_im
 | **M4 审核** | `reviewer` 验收对照 + 自动迭代（限 N 轮） | 未达标自动补步骤重跑，可交付才总结 |
 | **M5 记忆系统** | `memory/` 包：总结器（会话结束 + 长会话增量）+ 抽取器（自动画像）+ 检索器（关键词加权）+ 遗忘器 + memory 工具 + 注入点接入 | 长会话有滚动摘要；画像自动更新；`memory_search` 可用；「提前的加载」生效 |
 | **M6 接入** | `cli.py` 接入 AgentLoop + 新配置项 + TUI 同步 | `lank ai` 全面升级，`lank tui` 同步可用 |
-| **M7 后期** | 上下文压缩 tool、向量检索（fastembed）、程序性记忆、AI 桌宠（todo.md 后续项） | 另立设计 |
+| **M7 后期** | 上下文压缩 tool、向量检索（fastembed）、程序性记忆 | 另立设计 |
 
 每阶段独立可验收；M0 不依赖框架，可先行落地。
 
