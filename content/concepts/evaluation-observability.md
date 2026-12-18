@@ -24,7 +24,7 @@
 
 - 已有：`agent/trace.py` 任务轨迹——事件固定字段 `run_id/ts/phase/type/data` 追加写入 `~/.lank/runs/<run_id>.jsonl`，覆盖 run/阶段/计划/步骤/工具调用/审核/token 与耗时；`lank runs list|show [--json]` 回放；`AgentResult.run_id`。
 - 已有：`eval_runner.py` + `eval_cli.py` + `evals/smoke.json`——`lank eval` 任务级评测：独立工作区跑 AgentLoop、客观断言（file_exists/file_contains/file_not_contains/command）、通过率/耗时/token 报告、历史报告与上次对比、`--json`
-- 已有：`AIClient` token 累计与增量落盘到 `stats.json`；`AgentResult.usage` 分阶段（plan/act/review）token；`lank run` 打印分阶段用量；`tests/test_smoke.py` 125 个离线测试（模块级回归）。
+- 已有：`AIClient` token 累计与增量落盘到 `stats.json`；`AgentResult.usage` 分阶段（plan/act/review）token；`lank run` 打印分阶段用量；`tests/test_smoke.py` 131 个离线测试（模块级回归）；`lank web` 把 trace/记忆解释/评测报告可视化（网页直接消费同一批数据）。
 - 已有：`logs.py` 文本日志（滚动保留）；`/stats` 使用统计。
 - 已有：上下文构成 `llm_request`、记忆召回 `memory_retrieve` 与 `lank memory explain`、工具截断 `tool_truncated`、沙箱拒绝 `sandbox_denied` 等事件均进入 trace。
 - 缺口：尚无工具选择/参数准确率的自动指标、LLM-as-judge 评分器；评测任务集仍需扩充成覆盖更多真实场景的回归集；上下文构成的可视化面板待网页阶段消费 `llm_request` 事件。

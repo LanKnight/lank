@@ -4006,6 +4006,362 @@ class TestResilienceAndIdempotency(unittest.TestCase):
         self.assertGreaterEqual(tool_idempotency_cache_size(), 1)
 
 
+class TestWeb(unittest.TestCase):
+    """交互式学习网页后端（纯标准库）：内容/源码片段/轨迹/发起任务/记忆解释/评测报告"""
+
+    def setUp(self):
+        import tempfile
+        import threading
+        from unittest import mock
+        from lank import web_server
+        import lank.agent.trace as trace_mod
+        import lank.eval_runner as eval_mod
+        self.web = web_server
+        self.trace = trace_mod
+        self.eval = eval_mod
+        self.tmp = Path(tempfile.mkdtemp(prefix="lank_web_test_"))
+        self._patches = [
+            mock.patch.object(trace_mod, "RUNS_DIR", self.tmp / "runs"),
+            mock.patch.object(eval_mod, "EVAL_REPORTS_DIR", self.tmp / "evals"),
+            mock.patch.object(web_server, "WORKSPACES_DIR", self.tmp / "workspaces"),
+        ]
+        for p in self._patches:
+            p.start()
+        self.app = web_server.WebApp()
+        self.server = web_server.create_server("127.0.0.1", 0, self.app)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        for p in reversed(self._patches):
+            p.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _get(self, path):
+        from urllib.request import urlopen
+        with urlopen(self.base + path, timeout=5) as resp:
+            return resp.status, resp.headers.get("Content-Type", ""), resp.read()
+
+    def _get_json(self, path):
+        status, _ctype, raw = self._get(path)
+        return status, json.loads(raw.decode("utf-8"))
+
+    def _request_error(self, path, method="GET", body=None):
+        from urllib.request import Request, urlopen
+        from urllib.error import HTTPError
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        req = Request(self.base + path, data=data, method=method,
+                      headers={"Content-Type": "application/json"})
+        with self.assertRaises(HTTPError) as ctx:
+            urlopen(req, timeout=5)
+        err = ctx.exception
+        raw = err.read()
+        code = err.code
+        err.close()
+        return code, json.loads(raw.decode("utf-8"))
+
+    def test_web_content_and_static(self):
+        status, ctype, raw = self._get("/")
+        self.assertEqual(status, 200)
+        self.assertIn("text/html", ctype)
+        html = raw.decode("utf-8")
+        self.assertIn("学习中心", html)
+        self.assertIn("id=\"view\"", html)
+        self.assertIn("/app.js", html)
+        self.assertIn("styles.css", html)
+
+        status, ctype, raw = self._get("/app.js")
+        self.assertEqual(status, 200)
+        self.assertIn("javascript", ctype)
+        self.assertIn("renderMarkdown", raw.decode("utf-8"))
+
+        status, ctype, raw = self._get("/styles.css")
+        self.assertEqual(status, 200)
+        self.assertIn("text/css", ctype)
+
+        status, ov = self._get_json("/api/overview")
+        self.assertEqual(status, 200)
+        self.assertGreaterEqual(ov["stats"]["concepts"], 11)
+        self.assertGreaterEqual(ov["stats"]["questions"], 59)
+        self.assertEqual(len(ov["stages"]), 5)
+        self.assertTrue(ov["project"]["has_career"])
+
+        _st, concepts = self._get_json("/api/concepts")
+        slugs = [c["slug"] for c in concepts["concepts"]]
+        self.assertEqual(slugs[0], "agent-basics")
+        self.assertIn("frameworks", slugs)
+        self.assertTrue(all("markdown" not in c for c in concepts["concepts"]))
+
+        _st, detail = self._get_json("/api/concepts/frameworks")
+        self.assertEqual(detail["title"], "Agent 框架对比与选型")
+        self.assertIn("## lank 代码对照", detail["markdown"])
+        self.assertIn("lank/agent/loop.py", detail["code_refs"])
+
+        _st, quiz = self._get_json("/api/quiz")
+        self.assertEqual(len(quiz["groups"]), 6)
+        self.assertEqual(quiz["total"], 59)
+        self.assertIn("frameworks", quiz["concepts"])
+
+        _st, sources = self._get_json("/api/sources")
+        self.assertGreaterEqual(len(sources["sources"]), 14)
+
+        _st, career = self._get_json("/api/career")
+        self.assertIn("简历", career["markdown"])
+        self.assertIn("模拟面试", career["markdown"])
+
+        code, err = self._request_error("/api/concepts/..%2Fsecret")
+        self.assertIn(code, (400, 404))
+        self.assertIn("error", err)
+
+    def test_web_code_snippet_boundaries(self):
+        _st, data = self._get_json("/api/code?path=lank/agent/loop.py&start=1&end=5")
+        self.assertEqual(data["start"], 1)
+        self.assertEqual(data["end"], 5)
+        self.assertEqual(len(data["content"].splitlines()), 5)
+        self.assertGreater(data["total_lines"], 100)
+        self.assertTrue(data["truncated"])
+
+        _st, readme = self._get_json("/api/code?path=README.md")
+        self.assertIn("#", readme["content"])
+
+        for bad in ("../etc/passwd", "/etc/passwd", "C:/Windows/win.ini",
+                    "lank/../../secret.txt"):
+            code, err = self._request_error("/api/code?path=" + bad)
+            self.assertEqual(code, 400, bad)
+            self.assertIn("error", err)
+        code, _err = self._request_error("/api/code?path=lank/not_exists_xyz.py")
+        self.assertEqual(code, 404)
+        code, _err = self._request_error("/api/code?path=docs/images/fig-01-sidebar-before.png")
+        self.assertEqual(code, 400)
+
+        from lank.web_server import ApiError, read_code_snippet
+        with self.assertRaises(ApiError) as ctx:
+            read_code_snippet("../outside.txt")
+        self.assertEqual(ctx.exception.status, 400)
+
+    def test_web_runs_list_and_detail(self):
+        from lank.agent import AgentLoop, AgentCallbacks
+        from lank.agent.interaction import AutoInteraction
+        from lank.agent.types import StepStatus
+
+        class FakeClient:
+            def chat(self, messages, stream=True, on_tool_call=None, on_text=None,
+                     system_prompt=None, tool_names=None, confirm_tool=None):
+                from lank.agent.context import get_current_loop
+                from lank.tools.plan_tools import submit_plan, step_done
+                loop = get_current_loop()
+                if loop is not None and loop._pending_plan is None and loop.plan is None:
+                    submit_plan("网页回放测试", [
+                        {"title": "步骤一", "action": "do", "acceptance": "ok"},
+                        {"title": "步骤二", "action": "do", "acceptance": "ok"},
+                    ], "两步都完成")
+                    return True, "", None
+                for s in loop.plan.steps:
+                    if s.status == StepStatus.IN_PROGRESS:
+                        step_done(s.id, s.title + "完成")
+                        break
+                return True, "ok", None
+
+            def complete(self, messages, system_prompt=None, tool_names=None):
+                from lank.tools.plan_tools import submit_review
+                submit_review(True, "可以交付")
+                return True, "", None
+
+        result = AgentLoop(FakeClient(), AgentCallbacks(), interaction=AutoInteraction(),
+                           record_procedure=False).run("网页回放测试任务")
+        self.assertTrue(result.success)
+
+        _st, listing = self._get_json("/api/runs")
+        ids = [r["run_id"] for r in listing["runs"]]
+        self.assertIn(result.run_id, ids)
+        row = [r for r in listing["runs"] if r["run_id"] == result.run_id][0]
+        self.assertTrue(row["success"])
+        self.assertEqual(row["steps_done"], 2)
+        self.assertEqual(row["steps_total"], 2)
+
+        _st, detail = self._get_json("/api/runs/" + result.run_id)
+        self.assertTrue(detail["finished"])
+        self.assertEqual(detail["summary"]["run_id"], result.run_id)
+        types = [e["type"] for e in detail["events"]]
+        self.assertIn("run_start", types)
+        self.assertIn("plan_created", types)
+        self.assertIn("step_end", types)
+        self.assertIn("run_end", types)
+        plan_ev = [e for e in detail["events"] if e["type"] == "plan_created"][0]
+        self.assertIn("goal=", plan_ev["line"])
+        # 网页已单独渲染时间/阶段/类型列，line 只保留详情，不再重复前缀
+        self.assertFalse(plan_ev["line"].startswith("plan_created"))
+        self.assertNotIn("[plan", plan_ev["line"])
+        self.assertEqual(detail["summary"]["steps_done"], 2)
+
+        code, _err = self._request_error("/api/runs/not-exists-xyz")
+        self.assertEqual(code, 404)
+        code, _err = self._request_error("/api/runs/..%2Fbad")
+        self.assertEqual(code, 400)
+
+    def test_web_start_run_failure_and_guard(self):
+        import time as _time
+        from unittest import mock
+
+        code, err = self._request_error("/api/runs/start", method="POST", body={"task": "  "})
+        self.assertEqual(code, 400)
+        self.assertIn("error", err)
+
+        self.app._job = {"run_id": "busy", "status": "running"}
+        code, err = self._request_error("/api/runs/start", method="POST",
+                                        body={"task": "写个文件"})
+        self.assertEqual(code, 409)
+        self.app._job = None
+
+        # 隔离真实 API：is_ready 直接返回未配置（不依赖本机是否安装 openai / 是否有 Key）
+        def _post(path, body):
+            from urllib.request import Request, urlopen
+            req = Request(self.base + path, data=json.dumps(body).encode("utf-8"),
+                          method="POST", headers={"Content-Type": "application/json"})
+            with urlopen(req, timeout=5) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+
+        with mock.patch("lank.ai_client.AIClient.is_ready",
+                        lambda self: (False, "未配置 API Key（测试环境）")):
+            status, res = _post("/api/runs/start", {"task": "创建 hello.txt 并读回确认"})
+            self.assertEqual(status, 202)
+            run_id = res["run_id"]
+            self.assertEqual(res["status"], "running")
+            self.assertTrue(Path(res["workspace"]).is_dir())
+            self.assertTrue(str(Path(res["workspace"]).resolve())
+                            .startswith(str((self.tmp / "workspaces").resolve())))
+
+            deadline = _time.time() + 6.0
+            detail = None
+            while _time.time() < deadline:
+                try:
+                    _st, detail = self._get_json("/api/runs/" + run_id)
+                except Exception:
+                    detail = None
+                if detail and detail["finished"]:
+                    break
+                _time.sleep(0.05)
+            self.assertIsNotNone(detail)
+            self.assertTrue(detail["finished"])
+            self.assertFalse(detail["summary"]["success"])
+            self.assertIn("run_end", [e["type"] for e in detail["events"]])
+
+        _st, listing = self._get_json("/api/runs")
+        job = listing["job"]
+        self.assertEqual(job["run_id"], run_id)
+        self.assertEqual(job["status"], "failed")
+        self.assertIn("API Key", job["error"])
+
+    def test_web_memory_explain_api(self):
+        from unittest import mock
+        from urllib.parse import quote
+        import lank.memory.store as ms
+        import lank.memory.retriever as rt
+
+        mem_tmp = self.tmp / "memory"
+        orig = {k: getattr(ms, k) for k in (
+            "MEMORY_DIR", "HISTORY_DIR", "SUMMARIES_FILE", "FACTS_FILE",
+            "PROFILE_FILE", "PROCEDURES_FILE",
+        )}
+        try:
+            ms.MEMORY_DIR = mem_tmp
+            ms.HISTORY_DIR = mem_tmp / "history"
+            ms.SUMMARIES_FILE = mem_tmp / "summaries.json"
+            ms.FACTS_FILE = mem_tmp / "facts.json"
+            ms.PROFILE_FILE = mem_tmp / "profile.json"
+            ms.PROCEDURES_FILE = mem_tmp / "procedures.json"
+            ms._facts_cache = None
+            ms._facts_mtime = None
+            ms._procs_cache = None
+            ms._procs_mtime = None
+            ms.ensure_memory_dir()
+            ms.add_fact("用户偏好架构设计中文回复", source="explicit", importance=3)
+            ms.add_fact("用户喜欢喝咖啡", source="auto", importance=1)
+            ms.add_summary("s1", "2025-01-01T00:00:00", "讨论了架构设计评审", ["架构设计"], 3)
+            ms.add_procedure("架构设计评审", [
+                {"title": "读架构文档", "action": "read", "acceptance": "ok"},
+            ])
+            real_gc = rt.get_config
+            with mock.patch.object(
+                rt, "get_config",
+                lambda k, d=None: True if k == "memory_enabled" else real_gc(k, d),
+            ):
+                _st, data = self._get_json(
+                    "/api/memory/explain?q=" + quote("架构设计") + "&top_k=3")
+            ex = data["explain"]
+            self.assertTrue(ex["enabled"])
+            self.assertIn("relevance", ex["weights"])
+            facts = ex["sections"]["facts"]
+            self.assertGreaterEqual(facts["total"], 2)
+            self.assertIn("架构设计", facts["items"][0]["text"])
+            self.assertIn("score", facts["items"][0])
+            self.assertGreaterEqual(ex["sections"]["summaries"]["kept"], 1)
+            self.assertGreaterEqual(ex["sections"]["procedures"]["kept"], 1)
+            self.assertIn("架构设计", ex["context"]["text"])
+            self.assertIn("记忆检索解释", data["text"])
+
+            code, _err = self._request_error("/api/memory/explain?q=x&top_k=abc")
+            self.assertEqual(code, 400)
+        finally:
+            for k, v in orig.items():
+                setattr(ms, k, v)
+            ms._facts_cache = None
+            ms._facts_mtime = None
+            ms._procs_cache = None
+            ms._procs_mtime = None
+
+    def test_web_eval_reports_api(self):
+        _st, empty = self._get_json("/api/eval/reports")
+        self.assertTrue(any(s["name"] == "smoke" for s in empty["suites"]))
+        self.assertEqual(empty["reports"], [])
+
+        reports_dir = Path(self.eval.EVAL_REPORTS_DIR)
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        prev = {
+            "suite": "smoke", "model": "fake-model",
+            "started_at": "2026-12-18T10:00:00", "duration_s": 2.5,
+            "tasks_total": 2, "tasks_passed": 1, "pass_rate": 0.5,
+            "total_tokens": 1000,
+            "results": [
+                {"id": "t1", "passed": True},
+                {"id": "t2", "passed": False},
+            ],
+        }
+        cur = {
+            "suite": "smoke", "model": "fake-model",
+            "started_at": "2026-12-18T11:00:00", "duration_s": 2.0,
+            "tasks_total": 2, "tasks_passed": 2, "pass_rate": 1.0,
+            "total_tokens": 800,
+            "results": [
+                {"id": "t1", "passed": True, "duration_ms": 900,
+                 "tokens": {"total_tokens": 400}, "run_id": "run_t1",
+                 "assertions": [{"type": "file_exists", "ok": True, "detail": "a.txt 存在"}]},
+                {"id": "t2", "passed": True, "duration_ms": 1100,
+                 "tokens": {"total_tokens": 400}, "run_id": "run_t2",
+                 "assertions": [{"type": "file_contains", "ok": True, "detail": "b.txt 包含期望内容"}]},
+            ],
+        }
+        with open(reports_dir / "smoke.jsonl", "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(prev, ensure_ascii=False) + "\n")
+            fh.write(json.dumps(cur, ensure_ascii=False) + "\n")
+
+        _st, data = self._get_json("/api/eval/reports")
+        self.assertEqual(len(data["reports"]), 1)
+        rep = data["reports"][0]
+        self.assertEqual(rep["suite"], "smoke")
+        self.assertEqual(rep["history_count"], 2)
+        self.assertEqual(rep["latest"]["tasks_passed"], 2)
+        self.assertTrue(rep["compare"])
+        self.assertEqual(rep["compare"]["pass_rate_delta"], 0.5)
+        self.assertEqual(rep["compare"]["tokens_delta"], -200)
+        self.assertEqual(rep["compare"]["newly_passed"], ["t2"])
+        smoke = [s for s in data["suites"] if s["name"] == "smoke"][0]
+        self.assertGreaterEqual(smoke["task_count"], 3)
+
+
 @unittest.skipIf(DummyOutput is None, "prompt_toolkit 未安装")
 class TestChatApp(unittest.TestCase):
     """全屏聊天界面纯逻辑测试（不启动真实终端）"""

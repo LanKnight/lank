@@ -19,13 +19,17 @@ content/
 │   ├── context-engineering.md
 │   ├── reliability-security.md
 │   ├── evaluation-observability.md
-│   └── multi-agent-protocols.md
+│   ├── multi-agent-protocols.md
+│   └── frameworks.md
+├── career/             # 求职向材料
+│   └── interview-guide.md
 └── quiz/                # 八股题库（JSON，按分组存放）
     ├── 01-foundations.json
     ├── 02-tools-context.json
     ├── 03-memory-reliability.json
     ├── 04-eval-protocols.json
-    └── 05-rag-api.json
+    ├── 05-rag-api.json
+    └── 06-career-interview.json
 ```
 
 ## sources.json 字段
@@ -88,12 +92,13 @@ content/
 - `qe-*`：评测/观测与协议/多智能体（04-eval-protocols）
 - `qr-*`：RAG 知识库（05-rag-api）
 - `qapi-*`：API 工程与模型接入（05-rag-api）
+- `qfw-*`：框架对比与选型（06-career-interview）
 
-当前内容：10 张概念卡 / 5 个题库分组 / 54 道题（持续扩充中）。
+当前内容：11 张概念卡 / 1 份求职指南 / 6 个题库分组 / 59 道题（持续扩充中）。
 
 ## 使用约定（给未来网页）
 
 - 所有内容 UTF-8；JSON 可用 `json.load` 直接读取，不依赖第三方库。
-- 网页加载：概念卡按 `slug` 索引；题库按 `concept` 或 `tags` 过滤；题干解析后可展示 `answer` / `key_points`，并跳转 `code_refs`。
+- 网页加载：概念卡按 `slug` 索引；题库按 `concept` 或 `tags` 过滤；题干解析后可展示 `answer` / `key_points`，并跳转 `code_refs`；求职指南在 `career/interview-guide.md`。
 - 进度、错题、掌握度属于用户运行态数据，**不写在本目录**（网页侧用 Prisma / 本地存储保存）。
 - 内容来源均为公开资料的结构化整理（观点与事实以链接原文为准，不整篇搬运）；更新内容时同步维护 `retrieved_at` 与 `sources.json`。

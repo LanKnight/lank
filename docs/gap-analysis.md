@@ -32,7 +32,7 @@ lank 在 **ReAct 主循环（分类→规划→逐步执行→验收审核→迭
 - **P2**：工具级容错元数据、最小 RAG、Subagent、结构化输出与模型回退/路由
 - **不纳入代码范围**：模型训练/RLHF/Agentic RL、VLM 原理等，仅保留学习卡片与八股题库
 
-> **进展（2026-12-18）**：P0、P1 全部落地；**P2 全部落地**（最小 RAG + 自动评测、模型层 API 工程 + 熔断/限流/配额、工具级容错元数据与幂等结果缓存、Subagent、Skill 式流程 + references 二级加载）。离线测试 **125 个（11 skipped）**，学习内容扩充到 **10 张概念卡 / 54 题**。下方第 1/2 节矩阵为 **初始盘点快照**，最新状态以第 5 节「进展记录」为准；下一步转入内容侧求职向扩充（框架对比/简历表达/模拟面试）与网页阶段（lankhub 学习模块）。
+> **进展（2026-12-18）**：P0、P1、**P2 全部落地**（最小 RAG + 自动评测、模型层 API 工程 + 熔断/限流/配额、工具级容错元数据与幂等结果缓存、Subagent、Skill 式流程 + references 二级加载）；**求职向内容与交互式学习网页已完成**（`lank web`：总览/概念卡/八股自测/任务轨迹/记忆解释/评测报告/求职指南；`content/` 扩到 11 张概念卡 / 59 题 + 求职指南）。离线测试 **131 个（11 skipped）**。下方第 1/2 节矩阵为 **初始盘点快照**，最新状态以第 5 节「进展记录」为准；网页先在 lank 仓库内本地审核体验，后续由用户自行合并到 lankhub（本项目不修改 lankhub）。
 
 ## 1. 能力缺口矩阵（功能维度）
 
@@ -299,3 +299,41 @@ lank 在 **ReAct 主循环（分类→规划→逐步执行→验收审核→迭
 - 学习内容：更新 `rag.md`、`api-engineering.md`、`tool-calling.md`、`reliability-security.md`、`evaluation-observability.md`、`multi-agent-protocols.md`；题库更新 `qr-004`、`qapi-003`、`qm-009`、`qe-012`，新增 `qapi-005`（熔断/限流/配额）、`qapi-006`（幂等键/结果缓存），共 52→54 题
 - 文档同步：README（功能节/配置表/结构树/125 测试/边界）、todo.md（P2 全部完成，下一步内容+网页）、本文件、`content/README.md`
 - 下一步：内容侧求职向扩充（框架对比、项目简历表达、模拟面试）与网页阶段（lankhub 学习模块）。
+
+
+### 2026-12-18：求职向内容与交互式学习网页已完成（网页先在 lank 仓库内，待用户审核后自行合并 lankhub）
+
+- 求职向内容：
+  - 新增概念卡 `content/concepts/frameworks.md`（手写 ReAct 循环 vs LangChain/LangGraph（StateGraph/Checkpointer/interrupt/recursion_limit）vs CrewAI / AutoGen / OpenAI Agents SDK / LangGraph 多 Agent / 低代码平台；框架无关工程要素清单；面试答法与追问）
+  - 新增题库分组 `content/quiz/06-career-interview.json`（`qfw-001~005`，concept=frameworks）
+  - 新增求职指南 `content/career/interview-guide.md`：简历一句话 / 技术栈关键词 / 量化要点、60 秒项目介绍模板、12 个高频追问（结合 lank 代码答题要点）、三轮模拟面试流程与反问、投递前自检清单、继续补强方向
+  - 内容统计：11 张概念卡 / 1 份求职指南 / 6 组 59 题；`content/README.md` 同步
+- 交互式学习网页（`lank web`）：
+  - 后端 `lank/web_server.py`（纯标准库 `ThreadingHTTPServer` + JSON API）：
+    - 内容类：`/api/overview`（统计/学习阶段/快捷命令）、`/api/concepts`、`/api/concepts/<slug>`（Markdown + 解析出的主题/难度/关联代码/摘要）、`/api/quiz`、`/api/sources`、`/api/career`
+    - 源码对照：`/api/code?path=&start=&end=`（仅仓库内相对路径、文本扩展名白名单、≤512KB、真实路径边界校验、返回行范围与总行数）
+    - 轨迹：`/api/runs?limit=`（复用 `trace.list_runs`，含 checkpoint 状态）、`/api/runs/<id>`（事件流 + 去重后的详情行 + summary + state + finished）；`POST /api/runs/start`（后台线程运行 `AgentLoop(..., AutoInteraction(), record_procedure=False)`，`AgentLoop.run(..., run_id=...)` 支持预生成 id 供轮询；单任务互斥（409）；任务在 `~/.lank/web_workspaces/<run_id>/` 独立目录通过 `working_dir_override` 运行；`is_ready` 失败时快速收尾并在轨迹/job 状态说明原因）
+    - 记忆解释：`/api/memory/explain?q=&top_k=`（复用 `explain_retrieval` + `format_explain_text`）
+    - 评测报告：`/api/eval/reports`（读取 `evals/*.json` 概览与 `~/.lank/evals/*.jsonl` 最近报告、历史次数与 `compare_reports` 对比）
+    - 安全：默认仅监听 `127.0.0.1`；静态资源与 API 均做路径边界校验；POST 体积上限；错误统一 JSON
+  - 前端 `web/`（无构建、无 CDN）：`index.html`（侧边栏七页导航）、`styles.css`（深色终端风格 + 响应式）、`app.js`（hash 路由、轻量安全 Markdown 渲染、概念卡源码弹窗、八股自测进度 localStorage、轨迹时间轴过滤/展开/轮询、记忆解释面板、评测报告、求职指南目录）
+  - CLI：`lank web [--host] [--port] [--no-open]`；`lank/__main__.py` 优先拦截 `web`（缺 rich/prompt_toolkit 也能启动）；`cli.py` 帮助/分发接入
+  - 测试：新增 `TestWeb` 6 例（静态与内容 API、源码片段边界与越界拒绝、轨迹列表/详情/非法 id、发起任务失败路径与 409 互斥/隔离工作目录、记忆解释 API、评测报告与对比）；总计 **131 tests OK（11 skipped）**
+  - 文档：README（特性/命令/结构树/测试数）、todo.md（内容与网页完成，下一步用户审核并自行合并 lankhub）、本文件；`content/README.md` 同步
+- 边界与说明：
+  - 网页发起的任务因缺少 `openai`/API Key 时不会调用真实模型，只产生失败轨迹（已验证）；真实任务与 `lank eval` 报告需在配置 API Key 后体验
+  - 网页任务为单机单任务、自动确认；未做多用户/鉴权/远程部署，后续合并进 lankhub 时再补用户体系与任务隔离
+  - `D://aboutWork//assignment//lankhub` 全程只读参考，未做任何修改
+
+
+### 2026-12-18：网页视觉风格对齐 lankhub（纸墨/水墨）
+
+- 只读参考 lankhub（`D://aboutWork//assignment//lankhub`，未改动任何文件）：`src/app/globals.css`（纸白/墨色变量、宋体栈、代码块与 copy-btn 样式）、`layout.tsx`、`Navbar.tsx`、`Footer.tsx`、`ArticleCard.tsx`、`BlogHeader.tsx`、`BlogTabs.tsx`、`Toast.tsx`、`BlogSearch.tsx`、`CodeBlock.tsx`、`Article` 详情页。
+- 对齐内容：
+  - 配色：纯白纸底 `#ffffff`、次级 `#f6f6f6`、墨色文字 `#1a1510`、次要 `#5c554d`、柔 `#7d766d`、弱 `#a3a3a3`、描边 `#e8e8e8/#d9d9d9`、印章朱红 `#9e2b25`；状态色改为低饱和水墨色系（橄榄绿/赭石/朱红/黛蓝）
+  - 字体：中文宋体栈（Noto Serif SC → 思源宋体 → Songti/SimSun 兜底），代码用 Geist Mono / JetBrains Mono 优先
+  - 结构：由侧边栏改为 lankhub 同款 sticky 顶栏（品牌 + 文本导航 + 墨色下划线 + GitHub/版本）+ 页脚；内容居中列、居中页头
+  - 组件：细灰描边小圆角卡片（hover 边框加深 + 阴影）、墨黑主按钮、rounded-full 灰底标签、圆角胶囊搜索框、深墨代码块与源码弹窗（头部 `#2a241e`、主色 `#1a1510`、暖白字）、深色 Toast、首屏朱红印章「学」；表格/状态标签等保持可读性
+  - 视图保持不变（总览/概念卡/八股自测/任务轨迹/记忆解释/评测报告/求职指南），仅重写 `web/styles.css`、调整 `web/index.html` 与 `app.js`（顶栏/页脚挂载点、`data-view` 宽度、入场动画、摘要去 Markdown 记号）
+- 技术栈说明：lankhub 为 Next.js 16 + React 19 + TS + Tailwind 4 + lucide-react + Prisma；为保证 `lank web` 零构建离线可运行，本仓库前端仍用原生 HTML/CSS/JS + 标准库服务；新增 `web/README.md` 给出设计变量与合并映射（路由/组件/CSS 变量/Tailwind 类/数据层/任务隔离），便于你审核后自行迁移到 lankhub。
+- 验证：重跑全部离线测试 131 通过（11 skipped）；无头浏览器截图核对总览/概念卡/概念详情/八股自测/任务轨迹详情/记忆解释/求职指南及 600px 窄屏布局。

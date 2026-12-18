@@ -1,0 +1,111 @@
+[
+  {
+    "id": "qfw-001",
+    "concept": "frameworks",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "手写 ReAct / Function Calling 循环与用 LangGraph 等框架相比，各有什么取舍？面试时怎么回答？",
+    "answer": "两者机制等价：都是模型请求 → 解析工具调用 → 执行 → 回填观察 → 再请求的循环。「手写」要自己做状态管理、工具校验、审批、持久化、可观测，但每处上下文与 token 都透明可控；「框架」把这些抽象成状态图、检查点、中断与追踪，省基础设施但增加抽象成本与调试难度。回答模板：先给判断标准（是否需要显式状态图、人工中断、断点恢复、多智能体编排、团队观测体系），再讲取舍，最后落到项目——lank 手写是为了把机制做透，并按同构概念对齐框架（状态机↔StateGraph、checkpoint↔Checkpointer、interaction↔interrupt、trace↔可观测），未来可按需迁移而不是重写。",
+    "key_points": [
+      "机制等价：请求→工具→观察→循环",
+      "手写：控制力强、上下文透明、基础设施自建",
+      "框架：显式状态/检查点/中断/追踪，但抽象成本与调试难度",
+      "判断标准 + 取舍 + 项目里如何对齐框架概念"
+    ],
+    "code_refs": [
+      "lank/agent/loop.py",
+      "lank/agent/toolset.py",
+      "lank/agent/checkpoint.py",
+      "lank/agent/interaction.py"
+    ],
+    "source_ids": ["langchain-academy", "anthropic-building-effective-agents", "yupi-ai-route"],
+    "tags": ["frameworks", "langgraph", "interview"]
+  },
+  {
+    "id": "qfw-002",
+    "concept": "frameworks",
+    "difficulty": "intermediate",
+    "type": "qa",
+    "question": "LangGraph 的核心概念有哪些（StateGraph、Checkpointer、interrupt、条件边、recursion limit）？用 lank 的代码怎么类比？",
+    "answer": "LangGraph 用 StateGraph 定义共享状态与节点/边：节点是函数或模型调用，条件边根据状态决定下一步；Checkpointer 在每个节点后持久化快照，支持恢复与时间回溯；interrupt 在节点内暂停等待人工输入/批准，恢复时从该点继续；recursion_limit 防止图无限循环；生态配套流式事件与 LangSmith 追踪。lank 的类比：AgentLoop.run 的 分类→PLAN→ACT→REVIEW→补步迭代 是固定状态图；checkpoint.py 每个步骤/审核后落盘、AgentLoop.resume 从剩余步骤续跑；interaction.py 的 confirm_plan/confirm_tool/ask_user/confirm_review 是审批中断点；max_plan_steps/max_review_rounds/max_tool_rounds/无进展早停对应递归与步数上限；trace.py 的事件流对应追踪。",
+    "key_points": [
+      "StateGraph：共享状态 + 节点 + 条件边",
+      "Checkpointer：持久化快照、恢复与回溯",
+      "interrupt：暂停等人工，恢复续跑",
+      "recursion_limit 防死循环；lank 有 loop/checkpoint/interaction/trace/上限一一对应"
+    ],
+    "code_refs": [
+      "lank/agent/loop.py",
+      "lank/agent/checkpoint.py",
+      "lank/agent/interaction.py",
+      "lank/agent/trace.py"
+    ],
+    "source_ids": ["langchain-academy", "yupi-ai-route", "hello-agents"],
+    "tags": ["frameworks", "langgraph", "checkpoint", "hitl"]
+  },
+  {
+    "id": "qfw-003",
+    "concept": "frameworks",
+    "difficulty": "advanced",
+    "type": "qa",
+    "question": "CrewAI、AutoGen、OpenAI Agents SDK、LangGraph 多 Agent 各自的核心抽象与适用场景是什么？lank 的 subagent 与它们有什么差别？",
+    "answer": "CrewAI 以角色（Agent=role/goal）+ 任务（Task）+ Crew 组织分工，流程偏配置化（顺序/层级），适合职责清晰的调研、写作、内容流水线；AutoGen/AG2 以可对话 Agent 与群聊为核心，多方互发消息协商，适合研究式协作但控制流隐式、成本与调试需治理；OpenAI Agents SDK 抽象轻：Agent + Runner 循环 + Handoffs 转交 + Guardrails 校验 + Sessions 记忆 + tracing，贴近原生 Function Calling；LangGraph 多 Agent 把子 Agent 建成图/子图，控制流最显式，适合严格编排与审计。lank 的 subagent 是单层委派：独立上下文只传任务、只回传摘要与统计、排除递归工具、深度护栏、共享父级审批与预算——成本与边界可控，但没有 handoff、持久群聊与并行编排。",
+    "key_points": [
+      "CrewAI：角色/任务/流程配置化",
+      "AutoGen：对话式群聊协作，控制隐式",
+      "OpenAI Agents SDK：Agent+Runner+Handoffs+Guardrails+Sessions",
+      "LangGraph 多 Agent：图/子图显式编排",
+      "lank subagent：单层、隔离上下文、只回摘要、防递归，无 handoff/群聊"
+    ],
+    "code_refs": [
+      "lank/tools/subagent_tools.py",
+      "lank/agent/prompts.py",
+      "lank/agent/trace.py"
+    ],
+    "source_ids": ["hello-agents", "awesome-agentic-ai-zh", "ms-agents-beginners"],
+    "tags": ["frameworks", "multi-agent", "interview"]
+  },
+  {
+    "id": "qfw-004",
+    "concept": "frameworks",
+    "difficulty": "basic",
+    "type": "qa",
+    "question": "低代码平台（Dify/Coze 等）、代码框架（LangGraph 等）与手写实现，分别在什么情况下选？",
+    "answer": "低代码平台适合快速验证原型、业务人员自助搭建、标准问答/工作流与内置知识库场景，优点是上线快、运营可视化，局限是复杂状态、细粒度上下文、版本化与深度评测受平台约束；代码框架适合需要显式状态机、人工中断、断点恢复、多分支与团队观测体系的生产应用，代价是要理解框架抽象；手写实现适合学习、受控垂直场景或需要对上下文/token/安全边界逐项掌控的工具。常见演进路径：平台原型验证 → 代码框架承载核心链路 → 关键模块按需手写（如自定义工具治理、沙箱、评测）；不要为了「用框架」而增加不必要的抽象层。",
+    "key_points": [
+      "低代码：快验证、运营友好，复杂控制与深度定制受限",
+      "代码框架：显式状态/中断/恢复/生态，需理解抽象",
+      "手写：可控、适合学习与特定垂直场景",
+      "常见演进：原型→框架→关键模块自研，避免过度抽象"
+    ],
+    "code_refs": [
+      "lank/agent/loop.py",
+      "lank/agent/toolset.py"
+    ],
+    "source_ids": ["yupi-ai-route", "yupi-ai-nav", "awesome-agentic-ai-zh"],
+    "tags": ["frameworks", "selection", "interview"]
+  },
+  {
+    "id": "qfw-005",
+    "concept": "frameworks",
+    "difficulty": "advanced",
+    "type": "qa",
+    "question": "评估或迁移到一个新的 Agent 框架时，你会核对哪些「框架无关」的工程要素？如何用小任务验证？",
+    "answer": "核对清单：工具（schema 校验、MCP 协议、超时/重试/幂等元数据、确认门）、上下文治理（裁剪/压缩/记忆检索与预算）、可观测（结构化 trace、耗时与 token 归因、回放）、HITL（可插拔中断与外部回传）、持久化与恢复（checkpoint、幂等重放）、安全（沙箱、外部内容不可信标记、限流配额）、部署（并发模型、资源清理、日志脱敏）。验证方法：用一组小任务做冒烟与回归——写文件任务、多步检索任务、审批拒绝任务、预算中断后恢复任务、工具失败重试任务；观察它的 trace 是否完整、失败是否可读、恢复是否只跑剩余步骤、退出是否清理子进程。迁移策略：先保留自己的 trace/state 数据契约与评测集，再替换执行内核，用同一套 eval 对比通过率、token 与耗时。",
+    "key_points": [
+      "工具/上下文/可观测/HITL/恢复/安全/部署逐项核对",
+      "小任务验收：写文件、多步检索、审批拒绝、中断恢复、失败重试",
+      "看 trace 完整性、错误可读性、恢复正确性、资源清理",
+      "迁移先保留数据契约与评测集，用 eval 对比再切换"
+    ],
+    "code_refs": [
+      "lank/agent/trace.py",
+      "lank/eval_runner.py",
+      "lank/agent/checkpoint.py",
+      "lank/mcp_client.py",
+      "lank/agent/interaction.py"
+    ],
+    "source_ids": ["anthropic-building-effective-agents", "langchain-academy", "yupi-ai-route"],
+    "tags": ["frameworks", "evaluation", "migration"]
+  }
+]

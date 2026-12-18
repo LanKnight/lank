@@ -14,6 +14,7 @@
 |------|------|
 | `lank tui` | 启动 TUI 聊天界面（支持 `/ai` 切换 AI 模式） |
 | `lank ai` | 启动 AI 聊天界面（支持工具调用，可带初始问题） |
+| `lank web` | 启动交互式学习网页（概念卡 / 八股自测 / 轨迹回放 / 记忆解释 / 评测报告 / 求职指南） |
 | `lank set` | 交互式配置向导 |
 
 ### 🤖 AI 智能助手（`lank ai`，v0.3.0 起接入 ReAct 框架）
@@ -54,6 +55,15 @@
 - **关键词加权检索**：按 相关性×新鲜度×重要性 注入相关记忆（「提前的加载」），近似去重合并
 - **可选本地向量检索**：安装 `fastembed` 并开启 `memory_vector_enabled` 后，检索叠加余弦相似度增强（本地 ONNX 推理、零网络 API；未安装自动降级关键词路径）
 - TUI 内 `/memory` 命令：查看 / 搜索 / 删除 / 导入导出记忆
+
+### 🌐 交互式学习网页（`lank web`，v0.3.0 Web）
+- **纯标准库 HTTP 服务 + 无构建静态前端**：`lank/web_server.py` + `web/`（`index.html` / `styles.css` / `app.js`），不依赖 rich / prompt_toolkit / openai 也能启动
+- **视觉风格对齐 lankhub**：纸白底（`#ffffff`）+ 墨色宋体排版（`#1a1510`）+ 细灰描边卡片 + 墨色主按钮 + 深墨代码块 + 朱红印章点缀；设计变量、组件对照与合并到 Next.js + Tailwind 的映射见 [`web/README.md`](web/README.md)（仍保持零构建，便于 `lank web` 离线直接运行）
+- **七个页面**：学习总览（学习路径/统计/常用命令）、概念卡（Markdown + 关联源码弹窗对照）、八股自测（59 题 + 本机进度记录）、任务轨迹（历史 run 事件流回放 + 从网页发起实验任务）、记忆解释（分数构成/入选原因/最终注入文本）、评测报告（评测集/最近报告/与上次对比）、求职指南（简历写法/高频追问/模拟面试）
+- **JSON API**：`/api/overview`、`/api/concepts[/<slug>]`、`/api/quiz`、`/api/sources`、`/api/career`、`/api/code`（只读仓库源码片段，路径边界校验）、`/api/runs[/<id>]`、`POST /api/runs/start`、`/api/memory/explain`、`/api/eval/reports`
+- **隔离运行**：默认只监听 `127.0.0.1`；网页发起的任务在 `~/.lank/web_workspaces/<run_id>/` 运行（不改用户工作目录、不写程序性记忆、AutoInteraction 自动确认、同一时刻仅一个任务），结果写入常规 trace 可回放
+- **复用而非重写**：直接读取 `content/`、`~/.lank/runs/`、`~/.lank/evals/`，与 CLI 共用同一套 `summarize_events` / `explain_retrieval` / `compare_reports`
+- 定位：先在 lank 仓库内本地体验与审核；后续由你自行合并进 lankhub 站点（本项目不修改 lankhub）
 
 ### 🔭 任务轨迹与回放（`lank runs`，v0.3.0 P0）
 - **结构化 trace 事件流**：每次任务自动记录 `run_start` / 阶段起止 / 计划生成与确认 / 步骤起止（含耗时）/ 工具调用与结果（含拒绝原因、耗时）/ 审核判定 / `run_end`（含总耗时与分阶段 token），追加写入 `~/.lank/runs/<run_id>.jsonl`
@@ -326,6 +336,16 @@ lank eval smoke --task hello_file --model deepseek-v4-flash --json
 > 评测集格式与断言类型说明见 `lank/eval_runner.py` 顶部注释；默认冒烟集位于 `evals/smoke.json`。
 > 退出码：0 全部通过；1 有任务未通过；2 参数/配置错误。适合改提示词或换模型前后各跑一次对比。
 
+### 启动学习网页（`lank web`）
+
+```powershell
+lank web                       # 默认 http://127.0.0.1:8765/，自动打开浏览器
+lank web --port 9000 --no-open # 自定义端口、不自动打开
+```
+
+> 页面内容：概念卡（可点关联源码看片段）/ 八股自测（进度只存浏览器 localStorage）/ 任务轨迹（回放历史 run，或从网页发起一次实验任务并自动刷新事件流）/ 记忆解释 / 评测报告 / 求职指南。
+> 网页发起任务需要已配置 API Key；未配置时会快速失败并在轨迹中说明原因。任务在 `~/.lank/web_workspaces/<run_id>/` 独立执行，不会改动你的工作目录与长期记忆。
+
 ### 配置管理
 
 ```powershell
@@ -486,6 +506,7 @@ lank/
 │   ├── resilience.py        # ★ 熔断器 / 滑动窗口限流 / 配额异常（API 韧性）
 │   ├── skills.py            # ★ Skill 式流程（SKILL.md 解析/索引/渐进加载）
 │   ├── skill_cli.py         # `lank skill list|show` 命令（纯标准库）
+│   ├── web_server.py        # ★ 交互式学习网页后端（纯标准库 HTTP + JSON API + 实验任务隔离）
 │   ├── agent/               # ★ ReAct 框架层
 │   │   ├── types.py         # 数据模型（Plan/Step/ReviewVerdict）
 │   │   ├── prompts.py       # PLAN/EXEC/REVIEW 三段提示词
@@ -522,7 +543,8 @@ lank/
 │       └── skill_tools.py   # ★ 技能工具（load_skill/list_skills）
 ├── evals/
 │   └── smoke.json           # ★ 默认冒烟评测集（任务 + 断言）
-├── content/                 # ★ 学习内容数据（资料索引/概念卡/题库，供后续网页消费）
+├── web/                     # ★ 学习网页前端（无构建：index.html / styles.css / app.js；风格对齐 lankhub，见 web/README.md）
+├── content/                 # ★ 学习内容数据（资料索引/概念卡/题库/求职指南）
 ├── docs/
 │   ├── design.md            # ★ ReAct 框架 + 记忆系统设计文档
 │   ├── learning-roadmap.md  # ★ 学习化与网页化路线
@@ -660,7 +682,9 @@ LANK 是一个**学习项目**——目标是亲手实现一个带 ReAct 框架�
 >
 > 🔍 **能力缺口清单**：对照外部学习路线与八股考点的「lank 能力/知识点缺口分析」见 [`docs/gap-analysis.md`](docs/gap-analysis.md)。
 >
-> 🗂️ **学习内容数据**（供后续网页学习模块直接读取）：[`content/`](content/README.md) —— `sources.json`（资料索引）、`concepts/*.md`（概念卡片）、`quiz/*.json`（八股自测题，字段契约见 `content/README.md`）。
+> 🗂️ **学习内容数据**（网页直接读取）：[`content/`](content/README.md) —— `sources.json`（资料索引）、`concepts/*.md`（11 张概念卡）、`quiz/*.json`（6 组 59 道八股自测题）、`career/interview-guide.md`（求职指南，字段契约见 `content/README.md`）。
+>
+> 🌐 **学习网页**：`lank web` 本地启动（默认 `http://127.0.0.1:8765/`），把概念卡、八股自测、任务轨迹、记忆解释、评测报告与源码片段串成一条学习路径。
 
 ### 这个项目能学到什么
 
@@ -679,7 +703,8 @@ LANK 是一个**学习项目**——目标是亲手实现一个带 ReAct 框架�
 2. **按下方「代码阅读路线」读源码**——入口 `__main__.py` → `cli.py` → `agent/loop.py` 三步走
 3. **对照 git 提交历史学习演进**——每个 commit 对应一个功能或修复，看一个功能如何从无到有、又如何被审查修复（commit message 都写明了原因）
 4. **动手改**：照 `tools/plan_tools.py` 模板添加一个新工具、改 `agent/prompts.py` 提示词观察行为变化、给记忆检索换一种算法
-5. **跑测试**：`python -m unittest discover -s tests`——125 个冒烟测试离线可验证（零 API 依赖），改代码后先跑测试再验证
+5. **跑测试**：`python -m unittest discover -s tests`——131 个冒烟测试离线可验证（零 API 依赖），改代码后先跑测试再验证
+6. **开学习网页**：`lank web` 按「学习总览 → 概念卡 → 八股自测 → 任务轨迹 / 记忆解释 / 评测报告 → 求职指南」的顺序边看边练
 
 ### 实际踩过的几个坑（都值得研究）
 

@@ -1,0 +1,68 @@
+# web/ —— lank 学习中心前端
+
+本地交互式学习网页的静态前端：**无构建步骤、无外部 CDN 依赖**，由 `lank/web_server.py`（纯标准库 HTTP 服务）直接托管。
+
+> 设计语言与视觉风格**对齐 lankhub**（`D:\aboutWork\assignment\lankhub`，只读参考，未改动其任何文件）。
+> 为了保持 `lank web` 一条命令即可离线运行（不需要 npm / Next 构建），这里仍是原生 HTML/CSS/JS；
+> 样式变量与组件形态与 lankhub 的 Tailwind 体系一一对应，合并时可平滑迁移（见文末映射表）。
+
+## 文件
+
+| 文件 | 作用 |
+|------|------|
+| `index.html` | 页面骨架：sticky 顶栏（品牌 + 七页导航 + GitHub/v0.3.0）、`#view` 主容器、页脚、弹窗/Toast 挂载点 |
+| `styles.css` | 纸墨风格样式（设计变量、导航、卡片、Markdown、题库、轨迹时间轴、记忆面板、评测报告、代码弹窗、响应式） |
+| `app.js` | 单页应用逻辑：hash 路由、轻量安全 Markdown 渲染、七个视图、源码弹窗、八股进度（localStorage）、轨迹轮询、Toast |
+
+## 设计语言（对齐 lankhub）
+
+参考来源（只读）：lankhub 的 `src/app/globals.css`、`src/components/layout/Navbar.tsx`、`Footer.tsx`、`src/components/blog/ArticleCard.tsx`、`BlogHeader.tsx`、`BlogTabs.tsx`、`src/components/ui/Toast.tsx`、`CodeBlock.tsx`。
+
+| 维度 | lankhub | 本页面实现 |
+|------|---------|-----------|
+| 底色 | 纯白 `#ffffff`，次级 `#f6f6f6`，暖白 `#fbfaf8` | `--bg-primary / --bg-secondary / --bg-warm` |
+| 墨色文字 | `#1a1510`（主）、`#5c554d`（次）、`#7d766d`（柔）、`#a3a3a3`（弱） | `--ink / --text-secondary / --text-soft / --text-muted` |
+| 描边 | `#e8e8e8`（gray-200）、`#d9d9d9`（gray-300） | `--border-soft / --border-color` |
+| 字体 | 宋体栈（Noto Serif SC → 思源宋体 → Songti/SimSun 兜底）+ 等宽代码 | `--serif / --mono`（Geist Mono / JetBrains Mono 优先） |
+| 顶栏 | sticky 64px、白底 90% + 毛玻璃、底部细灰线、加粗墨色下划线 | `.topbar` / `.nav a.active::after` |
+| 卡片 | 白底、1px 灰边、极小阴影；hover 边框变深 + 阴影加深（无大圆角） | `.concept-card / .panel / .q-card / .stage` |
+| 按钮 | 主按钮墨黑底白字 `rounded-lg`；次按钮白底灰边 | `.btn.primary / .btn.ghost` |
+| 标签 | `rounded-full` 浅灰底小字 | `.pill`（含 ok / warn / bad / info 低饱和水墨色） |
+| 搜索/输入 | 圆角胶囊灰边，聚焦墨色描边 + 淡墨光晕 | `.mem-form` / `input,select,textarea:focus` |
+| 代码块 | 深墨底 `#1a1510`、头部 `#2a241e`、暖白等宽字 | `.md pre`、`.ev-raw`、`.mem-context pre`、源码弹窗 `.modal` |
+| Toast | 深色底白字、圆角、居中/右侧浮现 | `.toast`（success 左缘绿线、error 红底） |
+| 点缀 | 朱红印章 `#9e2b25` | 首屏 `hero-seal` 印章「学」、链接/代码块 hover 强调 |
+| 版式 | 内容居中列（`max-w-4xl` / 文章 `max-w-3xl`），标题居中 + 灰色副标题 | `.view` 1120px、`.page-head` 居中、`.md` 78ch 居中 |
+
+## 视图与对应函数（`app.js`）
+
+| 路由 | 视图函数 | 内容 |
+|------|----------|------|
+| `#/overview` | `viewOverview` | 首屏（标题/简介/印章）、统计条、五阶段学习路径、使用说明、常用命令（可复制） |
+| `#/concepts`、`#/concepts/<slug>` | `viewConcepts` | 概念卡网格 / 概念卡正文（Markdown 渲染 + 关联源码弹窗 + 上一篇/下一篇） |
+| `#/quiz` | `viewQuiz` | 59 题八股自测：概念过滤、状态筛选（全部/未作答/需复习/已掌握）、展开答案与得分点/源码/来源、本机进度 |
+| `#/runs`、`#/runs/<id>` | `viewRuns` | 发起实验任务（独立工作目录、自动确认、轮询刷新）、历史 run 列表、事件时间轴（过滤、展开原始 JSON） |
+| `#/memory` | `viewMemory` | 输入查询 → 各分区候选与分数构成、入选原因、最终注入上下文 |
+| `#/eval` | `viewEval` | 评测集概览、最近一次报告（通过率/tokens/耗时/逐任务断言）、与上次对比 |
+| `#/career` | `viewCareer` | 求职指南（目录跳转 + 全文复制） |
+
+辅助：`renderMarkdown`（标题/列表嵌套/引用/代码块/行内格式/链接，全部先转义 HTML）、`openCodeModal`（`/api/code` 片段查看）、`copyText`、`toast`、`api`。
+
+## 后端接口（`lank/web_server.py`）
+
+- `GET /api/overview`、`/api/concepts`、`/api/concepts/<slug>`、`/api/quiz`、`/api/sources`、`/api/career`
+- `GET /api/code?path=&start=&end=`（仓库内文本文件片段，路径边界校验 + 扩展名白名单 + 大小上限）
+- `GET /api/runs?limit=`、`/api/runs/<id>`；`POST /api/runs/start`（后台单任务、隔离工作目录 `~/.lank/web_workspaces/<run_id>/`）
+- `GET /api/memory/explain?q=&top_k=`
+- `GET /api/eval/reports`
+
+## 合并到 lankhub 的映射建议（后续由你手动完成）
+
+lankhub 技术栈：Next.js 16（App Router）+ React 19 + TypeScript + Tailwind 4 + `@tailwindcss/typography` + lucide-react + Prisma 7 / SQLite + Auth.js v5。
+
+1. **路由与入口**：新增 `/learn` 路由组（`src/app/learn/page.tsx`、`concepts/[slug]/page.tsx`、`quiz/page.tsx`、`runs/page.tsx` 等），或合并为带 Tab 的单页；导航项加入 `Navbar.tsx` 的 `navLinks`。
+2. **组件拆分**：`PageHead`、`ConceptCard`、`ConceptArticle`（复用 lankhub 的 prose 排版/目录）、`QuizCard`、`RunTimeline`、`MemoryPanel`、`EvalReport`、`CareerArticle`、`CodeModal`、`Toast`（可复用 lankhub 已有 `ToastProvider` 与 `CopyButton`）。
+3. **样式**：`styles.css` 的 CSS 变量与 lankhub `globals.css` 中的 `--bg-primary / --text-primary / --text-secondary / --border-color` 同名，可直接复用；Tailwind 对照：卡片 `bg-white border border-gray-200 shadow-sm hover:border-gray-400 hover:shadow-md`，主按钮 `bg-gray-900 text-white rounded-lg hover:bg-gray-700`，标签 `rounded-full bg-gray-100 text-gray-600 text-xs`，代码块 `bg-[#1a1510] border-[#2a241e] text-[#f2efe8]`，正文 `prose prose-gray` / 宋体栈。
+4. **数据层**：内容（`content/`）可直接打包为服务端模块/JSON 读取，或导入 Prisma；轨迹与评测报告读取 `~/.lank/runs`、`~/.lank/evals` 或由 lank 提供本地 sidecar/SSE 服务；八股进度从 `localStorage` 改为按用户存 Prisma。
+5. **实验任务**：原型为本机 `AutoInteraction` + 独立工作目录；上线需任务队列/并发限制、API Key 托管、容器/沙箱隔离与鉴权。
+6. **本次约束**：`D:\aboutWork\assignment\lankhub` 全程只读，无任何改动。

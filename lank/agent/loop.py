@@ -92,7 +92,8 @@ class AgentLoop:
 
     def run(self, user_input: str, memory_text: str = "",
             history: Optional[List[Dict[str, Any]]] = None,
-            _resume_state: Optional[Dict[str, Any]] = None) -> AgentResult:
+            _resume_state: Optional[Dict[str, Any]] = None,
+            run_id: Optional[str] = None) -> AgentResult:
         """执行一次完整的 plan → act → review 流程
 
         Args:
@@ -100,6 +101,7 @@ class AgentLoop:
             memory_text: 注入的记忆上下文（由调用方构建，可选）
             history: 之前的对话历史（让规划阶段理解多轮上下文，可选）
             _resume_state: 内部使用——由 resume() 传入的持久化状态（跳过规划/确认）
+            run_id: 可选预生成的任务 id（网页等需要先拿到 id 再轮询 trace 的场景）
 
         Returns:
             AgentResult
@@ -111,7 +113,7 @@ class AgentLoop:
             set_active_trace,
         )
         set_current_loop(self)
-        run_id = new_run_id()
+        run_id = run_id or new_run_id()
         started_wall = time.time()
         usage: Dict[str, Dict[str, int]] = {}
         # 任务级预算与超时（0 = 不限制）；超限后不再发起新请求

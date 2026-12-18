@@ -50,6 +50,7 @@ def print_help():
   lank kb clear --yes  清空知识库
   lank skill list      查看本地技能索引（~/.lank/skills/<名称>/SKILL.md；--json）
   lank skill show <名称> 查看技能完整流程（--json）
+  lank web [--port N]  启动交互式学习网页（概念卡/题库/轨迹回放/记忆解释/评测报告）
   lank set             交互式配置向导
   lank set show        查看当前配置
   lank set reset       重置配置
@@ -494,6 +495,10 @@ def cli(argv: Optional[List[str]] = None) -> int:
     elif cmd == "skill":
         from .skill_cli import run_skill_command
         return run_skill_command(argv[1:])
+
+    elif cmd == "web":
+        from .web_server import run_web_command
+        return run_web_command(argv[1:])
 
     elif cmd == "set":
         return run_set_command(argv[1:])
