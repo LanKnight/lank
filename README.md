@@ -14,7 +14,7 @@
 |------|------|
 | `lank tui` | 启动 TUI 聊天界面（支持 `/ai` 切换 AI 模式） |
 | `lank ai` | 启动 AI 聊天界面（支持工具调用，可带初始问题） |
-| `lank web` | 启动闯关式学习网页（6 章 14 关：讲义 / 结构可视化 / 八股 / 代码实战 + 轨迹 / 记忆 / 评测 / 求职） |
+| `lank web` | 启动项目搭建式学习网页：从零搭建 mini-lank（5 阶段 15 步 / 14 个代码模块 / 80 条隐藏断言 / 结构可视化 / 八股 / 导出可运行项目 + 轨迹 / 记忆 / 评测 / 求职） |
 | `lank set` | 交互式配置向导 |
 
 ### 🤖 AI 智能助手（`lank ai`，v0.3.0 起接入 ReAct 框架）
@@ -56,14 +56,17 @@
 - **可选本地向量检索**：安装 `fastembed` 并开启 `memory_vector_enabled` 后，检索叠加余弦相似度增强（本地 ONNX 推理、零网络 API；未安装自动降级关键词路径）
 - TUI 内 `/memory` 命令：查看 / 搜索 / 删除 / 导入导出记忆
 
-### 🌐 闯关式学习网页（`lank web`，v0.3.0 Web）
-- **一条龙闯关路线（首页 `#/learn`）**：把收集的学习资料、源码与 59 道八股整理成 **6 章 14 关**（5 章知识 + Boss 终章）；每关固定「读讲义 → 结构可视化 → 八股试炼 → 代码实战 → 完成本关」，满足条件才解锁下一关；按 XP 累计段位（初入墨境 → 独当一面），支持「预览全部关卡」与重置进度
-- **写代码环节**：9 个 Python 代码实战（`content/course/exercises.json`），网页编辑器支持 `Ctrl/⌘+Enter` 运行；`lank/course.py` 在临时目录用子进程运行隐藏测试（默认 6s 超时 + 禁用文件/网络/进程/动态执行调用），逐条返回通过/失败原因；支持提示与参考实现；通关进度、代码草稿、八股掌握度存本机 `localStorage`
-- **结构可视化**：`web/diagrams.js` 14 个交互图（ReAct 循环、三阶段状态机、工具调用护栏、上下文预算对比、四层记忆、RAG 流水线、预算中止与恢复、安全防线、API 韧性、评测闭环、MCP/Subagent/Skill、框架对照、全栈蓝图），支持点步骤或「播放流程」高亮联动
-- **资料库与实验室保留**：概念卡（Markdown + 关联源码弹窗）、八股题库、任务轨迹（回放历史 run + 发起隔离实验任务）、记忆解释、评测报告、求职指南
+### 🌐 项目搭建式学习网页（`lank web`：从零搭建 mini-lank）
+- **项目搭建路线（首页 `#/learn`）**：把资料、源码与 59 道八股重新编排成 **5 个阶段 15 步**——先照着 lank 的框架立好骨架，再一块块填代码，直到完整项目能跑；首页直接展示目标项目 `mini-lank` 的**项目蓝图**（7 个骨架文件 + 14 个待补模块，标出第几步写哪个文件、当前进度与下一步），下方是按阶段排列的步骤列表（已完成 / 当前步骤 / 可开始 / 未解锁）
+- **14 个代码模块（14 步写代码 + 1 步收尾）**：`content/course/project/` 是 mini-lank 骨架（`run.py`、`llm.py` MockLLM、`prompts.py`、`tools/errors.py` 等），`content/course/exercises.json` 是每个模块的题面、starter、隐藏测试与参考实现；每步先读施工讲义与位置图，再补全目标文件（`config.py` → `types.py` → `context.py` → `tools/__init__.py` → `tools/builtin.py` → `memory.py` → `kb.py` → `trace.py` → `budget.py` → `checkpoint.py` → `resilience.py` → `agent/loop.py` → `cli.py` → `eval.py`）
+- **项目态测试执行器**：`lank/course.py` 把「骨架 + 各模块参考实现 + 你已完成步骤的代码草稿 + 本次提交的目标代码」组装到临时项目目录，用子进程 `import` 目标模块逐条执行断言（默认 10s 超时；拦截外部进程/网络/动态执行与危险系统调用）；后续步骤的测试跑在你自己写的前置模块上（未完成或未写过的模块用参考实现补齐），14 个模块共 80 条断言
+- **没有 XP / 段位 / 闯关**：完成一步 = 该步隐藏测试全部通过（收尾步骤读完即可）后点「完成这一步」解锁下一步；支持「预览全部步骤」与重置项目进度；项目进度、代码草稿、八股掌握度存本机 `localStorage`
+- **导出可运行项目**：`POST /api/project/export` 把当前已完成的模块打包成 `mini-lank.zip`（未完成模块由参考实现补齐，`PROGRESS.md` 标注「你的实现 / 参考实现补齐」），解压后 `python run.py --demo` 离线跑通「计算 → 写文件 → 读回 → 回答」
+- **结构可视化**：`web/diagrams.js` 16 个交互图（新增 `project-skeleton` 项目骨架全貌、`trace-flow` 轨迹事件流；含 ReAct 循环、三阶段状态机、工具循环、上下文预算、记忆分层、RAG 流水线、预算恢复、安全防线、API 韧性、评测闭环、协议地图、框架对照、全栈蓝图），支持点步骤或「播放流程」高亮联动
+- **资料库与实验室保留**：概念卡（Markdown + 关联源码弹窗）、八股题库（每步对应题目放在「面试怎么问」折叠区，与题库进度互通）、任务轨迹、记忆解释、评测报告、求职指南
 - **纯标准库 + 无构建**：`lank/web_server.py` + `lank/course.py` + `web/`（`index.html` / `styles.css` / `app.js` / `diagrams.js`），不依赖 rich / prompt_toolkit / openai 也能启动
 - **视觉风格对齐 lankhub**：纸白底（`#ffffff`）+ 墨色宋体排版（`#1a1510`）+ 细灰描边卡片 + 墨色主按钮 + 深墨代码块 + 朱红印章点缀；设计变量、组件对照与合并到 Next.js + Tailwind 的映射见 [`web/README.md`](web/README.md)
-- **JSON API**：`/api/course`、`/api/course/levels/<id>`、`POST /api/code/run`、`/api/exercises/<id>/solution`，以及 `/api/concepts[/<slug>]`、`/api/quiz`、`/api/sources`、`/api/career`、`/api/code`（只读仓库源码片段，路径边界校验）、`/api/runs[/<id>]`、`POST /api/runs/start`、`/api/memory/explain`、`/api/eval/reports`
+- **JSON API**：`/api/course`、`/api/course/steps/<id>`（兼容旧 `/api/course/levels/<id>`）、`/api/course/scaffold?path=`、`POST /api/code/run`（`{exercise_id, code, files?}`）、`/api/exercises/<id>/solution`、`POST /api/project/export`，以及 `/api/concepts[/<slug>]`、`/api/quiz`、`/api/sources`、`/api/career`、`/api/code`（只读仓库源码片段，路径边界校验）、`/api/runs[/<id>]`、`POST /api/runs/start`、`/api/memory/explain`、`/api/eval/reports`
 - **隔离运行**：默认只监听 `127.0.0.1`；网页发起的 Agent 任务在 `~/.lank/web_workspaces/<run_id>/` 运行（不改用户工作目录、不写程序性记忆、AutoInteraction 自动确认、同一时刻仅一个任务），结果写入常规 trace 可回放
 - **复用而非重写**：直接读取 `content/`（含 `course/`）、`~/.lank/runs/`、`~/.lank/evals/`，与 CLI 共用同一套 `summarize_events` / `explain_retrieval` / `compare_reports`
 - 定位：先在 lank 仓库内本地体验与审核；后续由你自行合并进 lankhub 站点（本项目不修改 lankhub）
@@ -346,7 +349,7 @@ lank web                       # 默认 http://127.0.0.1:8765/，自动打开浏
 lank web --port 9000 --no-open # 自定义端口、不自动打开
 ```
 
-> 首页是 **Agent 工程闯关路线**：6 章 14 关，每关按「读讲义 → 看结构可视化 → 答八股 → 写代码过隐藏测试」推进，满足条件后点「完成本关」获得 XP 并解锁下一关（进度存浏览器 localStorage，可「预览全部关卡」或重置）。其余页面保留为资料库/实验室：概念卡、八股题库、任务轨迹、记忆解释、评测报告、求职指南。
+> 首页是 **从零搭建 mini-lank** 项目路线：5 个阶段 15 步，先看项目蓝图，再逐步读施工说明、看结构可视化、补全目标文件并运行隐藏测试；测试全部通过后点「完成这一步」解锁下一步（进度与草稿存浏览器 localStorage，可「预览全部步骤」或重置）。全部完成后可「下载项目 zip」，解压运行 `python run.py --demo`。其余页面保留为资料库/实验室：概念卡、八股题库、任务轨迹、记忆解释、评测报告、求职指南。
 > 网页发起 Agent 任务需要已配置 API Key；未配置时会快速失败并在轨迹中说明原因。任务在 `~/.lank/web_workspaces/<run_id>/` 独立执行，不会改动你的工作目录与长期记忆。
 
 ### 配置管理
@@ -510,7 +513,7 @@ lank/
 │   ├── skills.py            # ★ Skill 式流程（SKILL.md 解析/索引/渐进加载）
 │   ├── skill_cli.py         # `lank skill list|show` 命令（纯标准库）
 │   ├── web_server.py        # ★ 学习网页后端（纯标准库 HTTP + JSON API + 实验任务隔离）
-│   ├── course.py            # ★ 闯关路线数据层（课程校验/关卡详情）+ 代码练习执行器（子进程测试）
+│   ├── course.py            # ★ 项目搭建路线数据层（项目骨架/步骤详情）+ 项目态代码练习执行器与项目导出
 │   ├── agent/               # ★ ReAct 框架层
 │   │   ├── types.py         # 数据模型（Plan/Step/ReviewVerdict）
 │   │   ├── prompts.py       # PLAN/EXEC/REVIEW 三段提示词
@@ -548,7 +551,7 @@ lank/
 ├── evals/
 │   └── smoke.json           # ★ 默认冒烟评测集（任务 + 断言）
 ├── web/                     # ★ 学习网页前端（无构建：index.html / styles.css / app.js / diagrams.js；风格对齐 lankhub，见 web/README.md）
-├── content/                 # ★ 学习内容数据（course/ 闯关课程 6 章 14 关 + 概念卡/题库/求职指南/资料索引）
+├── content/                 # ★ 学习内容数据（course/ 从零搭建 mini-lank：5 阶段 15 步 + 项目骨架 + 讲义 + 概念卡/题库/求职指南/资料索引）
 ├── docs/
 │   ├── design.md            # ★ ReAct 框架 + 记忆系统设计文档
 │   ├── learning-roadmap.md  # ★ 学习化与网页化路线
@@ -688,7 +691,7 @@ LANK 是一个**学习项目**——目标是亲手实现一个带 ReAct 框架�
 >
 > 🗂️ **学习内容数据**（网页直接读取）：[`content/`](content/README.md) —— `sources.json`（资料索引）、`concepts/*.md`（11 张概念卡）、`quiz/*.json`（6 组 59 道八股自测题）、`career/interview-guide.md`（求职指南，字段契约见 `content/README.md`）。
 >
-> 🌐 **闯关学习网页**：`lank web` 本地启动（默认 `http://127.0.0.1:8765/`）——一条龙闯关路线（6 章 14 关：讲义 / 结构可视化 / 八股试炼 / 写代码过关），并保留概念卡、题库、轨迹、记忆解释、评测报告与求职指南。
+> 🌐 **项目搭建式学习网页**：`lank web` 本地启动（默认 `http://127.0.0.1:8765/`）——从零搭建 mini-lank（5 阶段 15 步、14 个代码模块、80 条隐藏断言：施工说明 / 结构可视化 / 补全代码过隐藏测试 / 导出可运行项目），并保留概念卡、题库、轨迹、记忆解释、评测报告与求职指南。
 
 ### 这个项目能学到什么
 
@@ -707,8 +710,8 @@ LANK 是一个**学习项目**——目标是亲手实现一个带 ReAct 框架�
 2. **按下方「代码阅读路线」读源码**——入口 `__main__.py` → `cli.py` → `agent/loop.py` 三步走
 3. **对照 git 提交历史学习演进**——每个 commit 对应一个功能或修复，看一个功能如何从无到有、又如何被审查修复（commit message 都写明了原因）
 4. **动手改**：照 `tools/plan_tools.py` 模板添加一个新工具、改 `agent/prompts.py` 提示词观察行为变化、给记忆检索换一种算法
-5. **跑测试**：`python -m unittest discover -s tests`——135 个冒烟测试离线可验证（零 API 依赖），改代码后先跑测试再验证
-6. **开学习网页**：`lank web` 从「闯关路线」开始，按 6 章 14 关一路闯（读讲义 → 看结构图 → 答八股 → 写代码过关），再去资料库/实验室/求职指南查漏补缺
+5. **跑测试**：`python -m unittest discover -s tests`——136 个冒烟测试离线可验证（零 API 依赖），改代码后先跑测试再验证
+6. **开学习网页**：`lank web` 从「搭建路线」开始，照着项目蓝图用 15 步搭一个 mini-lank（读施工说明 → 看位置图 → 补全代码过隐藏测试 → 导出 zip 跑通 `python run.py --demo`），再去资料库/实验室/求职指南查漏补缺
 
 ### 实际踩过的几个坑（都值得研究）
 

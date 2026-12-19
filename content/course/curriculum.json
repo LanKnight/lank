@@ -1,272 +1,368 @@
 {
-  "version": "1.0",
-  "title": "Agent 工程闯关路线",
-  "subtitle": "一条龙学完：看懂机制 → 结构可视化 → 八股试炼 → 写代码过关",
-  "intro": "把 lank 的源码、收集的学习资料和 59 道八股整理成 6 章 14 关。按顺序闯关，每关先读讲义、看结构图、答八股，再写代码并通过自动测试，才能解锁下一关。",
-  "ranks": [
+  "version": "2.0",
+  "title": "从零搭建 mini-lank",
+  "subtitle": "先照着 lank 的框架立好骨架，再一块块填代码，直到整个 Agent 项目能跑起来",
+  "intro": "这不是刷题课，而是一条项目搭建路线：15 步、5 个阶段，从目录结构和配置开始，依次写出数据结构、上下文、工具注册表、内置工具、记忆、RAG、轨迹、预算、断点恢复、重试熔断、核心循环、装配入口和评测模块，最后得到一个能运行 python run.py --demo 的完整 mini-lank 项目。每一步都先讲「这块在框架里的位置和职责」，再让你动手补全对应文件并通过隐藏测试。",
+  "project": {
+    "name": "mini-lank",
+    "package": "minilank",
+    "root": "mini-lank",
+    "desc": "一个和 lank 同构的最小 Agent 项目：run.py 入口 → cli 装配 → agent 循环 → LLM 边界 / 工具层 / 守护模块。骨架文件已提供，14 个模块由你按步骤补全。",
+    "tree": [
+      {
+        "path": "run.py",
+        "role": "入口脚本：调用 minilank.cli.main（骨架提供）",
+        "step": null
+      },
+      {
+        "path": "README.md",
+        "role": "项目说明与运行方式（骨架提供）",
+        "step": null
+      },
+      {
+        "path": "minilank/__init__.py",
+        "role": "包标记与版本号（骨架提供）",
+        "step": null
+      },
+      {
+        "path": "minilank/config.py",
+        "role": "配置加载：默认值 ← 环境变量 ← overrides",
+        "step": "s01-skeleton"
+      },
+      {
+        "path": "minilank/types.py",
+        "role": "模型决策的规范化格式（final / tool）",
+        "step": "s02-decision"
+      },
+      {
+        "path": "minilank/llm.py",
+        "role": "LLM 接口约定 + 离线 MockLLM（骨架提供）",
+        "step": null
+      },
+      {
+        "path": "minilank/prompts.py",
+        "role": "系统提示词模板（骨架提供）",
+        "step": null
+      },
+      {
+        "path": "minilank/context.py",
+        "role": "上下文装配与历史裁剪",
+        "step": "s03-context"
+      },
+      {
+        "path": "minilank/tools/__init__.py",
+        "role": "参数校验 + 工具注册表 + 审批与错误分类",
+        "step": "s04-tools"
+      },
+      {
+        "path": "minilank/tools/errors.py",
+        "role": "ToolError：结构化工具错误（骨架提供）",
+        "step": null
+      },
+      {
+        "path": "minilank/tools/builtin.py",
+        "role": "内置工具：计算器 / 读文件 / 写文件 / 路径沙箱",
+        "step": "s05-builtin"
+      },
+      {
+        "path": "minilank/memory.py",
+        "role": "记忆检索：相关性 × 新鲜度 × 重要性加权",
+        "step": "s06-memory"
+      },
+      {
+        "path": "minilank/kb.py",
+        "role": "极简 RAG：切块、关键词抽取、检索与拒答",
+        "step": "s07-rag"
+      },
+      {
+        "path": "minilank/agent/__init__.py",
+        "role": "Agent 运行时包标记（骨架提供）",
+        "step": null
+      },
+      {
+        "path": "minilank/agent/trace.py",
+        "role": "轨迹事件流：TraceRecorder 与 summarize_events",
+        "step": "s08-trace"
+      },
+      {
+        "path": "minilank/agent/budget.py",
+        "role": "任务预算：token / 时间 / 工具调用次数",
+        "step": "s09-budget"
+      },
+      {
+        "path": "minilank/agent/checkpoint.py",
+        "role": "断点恢复：算出还没完成的步骤",
+        "step": "s10-checkpoint"
+      },
+      {
+        "path": "minilank/resilience.py",
+        "role": "调用稳定性：重试与三态熔断器",
+        "step": "s11-resilience"
+      },
+      {
+        "path": "minilank/agent/loop.py",
+        "role": "核心循环：Think → Act → Observe（项目发动机）",
+        "step": "s12-loop"
+      },
+      {
+        "path": "minilank/cli.py",
+        "role": "装配入口：build_agent 与命令行 main",
+        "step": "s13-assemble"
+      },
+      {
+        "path": "minilank/eval.py",
+        "role": "离线评测：固定任务集 + 断言 + 通过率报告",
+        "step": "s14-eval"
+      }
+    ]
+  },
+  "stages": [
     {
-      "min_xp": 0,
-      "title": "初入墨境",
-      "desc": "刚推开 Agent 的大门"
+      "id": "st1",
+      "no": "第一阶段",
+      "title": "先立骨架",
+      "subtitle": "看清全貌，再把配置和接口契约定下来",
+      "desc": "先看懂 mini-lank 的目录结构、模块依赖和一次任务的调用链，然后补全配置加载与模型决策的数据契约。这一步定下来，后面的模块才知道自己该长什么样。"
     },
     {
-      "min_xp": 250,
-      "title": "略窥门径",
-      "desc": "已经能写出会停的循环与安全工具层"
+      "id": "st2",
+      "no": "第二阶段",
+      "title": "上下文与工具",
+      "subtitle": "让模型看得见工作台，也真的能动手",
+      "desc": "写出上下文装配（历史裁剪 + 消息拼接）、工具注册表（参数校验、审批、错误分类），以及三个内置工具和路径沙箱。"
     },
     {
-      "min_xp": 500,
-      "title": "登堂入室",
-      "desc": "记忆、RAG、预算与安全都有章法"
+      "id": "st3",
+      "no": "第三阶段",
+      "title": "记忆与知识库",
+      "subtitle": "项目开始有记性、能查证据",
+      "desc": "实现可解释的加权记忆召回，以及一个带切块、关键词检索和拒答的最小 RAG 层。"
     },
     {
-      "min_xp": 800,
-      "title": "融会贯通",
-      "desc": "评测、协议与框架选型能讲明白"
+      "id": "st4",
+      "no": "第四阶段",
+      "title": "可靠性与可观测",
+      "subtitle": "从能跑到敢用：看得见、刹得住、能续跑、扛得住抖动",
+      "desc": "写出轨迹记录、任务预算、断点恢复预处理和重试熔断，给核心循环准备好守护模块。"
     },
     {
-      "min_xp": 1040,
-      "title": "独当一面",
-      "desc": "能把项目讲成一段经得起追问的经历"
+      "id": "st5",
+      "no": "第五阶段",
+      "title": "装上大脑，交付项目",
+      "subtitle": "把零件装成一台能跑的 Agent，再补上评测和面试表达",
+      "desc": "实现核心循环 run_agent，写装配入口 cli 并跑通离线 demo，补上离线评测模块；最后收尾：下载完整项目、跑起来、把项目讲成一段项目经历。"
     }
   ],
-  "chapters": [
+  "steps": [
     {
-      "id": "ch1",
-      "no": "第一章",
-      "title": "Agent 的骨架",
-      "subtitle": "先看懂它怎么转起来",
-      "desc": "从「谁决定下一步」开始，手写一个会停下来的 ReAct 循环，再把规划、执行、审核串成状态机。"
-    },
-    {
-      "id": "ch2",
-      "no": "第二章",
-      "title": "工具与上下文",
-      "subtitle": "工具是手脚，上下文是工作台",
-      "desc": "Function Calling 怎么落地、工具怎么不闯祸；上下文里该放什么、怎么裁剪与省 token。"
-    },
-    {
-      "id": "ch3",
-      "no": "第三章",
-      "title": "记忆与 RAG",
-      "subtitle": "让它记得住，也查得到",
-      "desc": "四层记忆与加权可解释检索；RAG 的切块、检索、引用、拒答与自动评测。"
-    },
-    {
-      "id": "ch4",
-      "no": "第四章",
-      "title": "可靠、安全与 API 工程",
-      "subtitle": "从能跑到敢用",
-      "desc": "预算刹车、断点恢复、幂等与容错；三层安全防线；模型 API 的重试、降级、熔断与限流。"
-    },
-    {
-      "id": "ch5",
-      "no": "第五章",
-      "title": "评测、协议与框架",
-      "subtitle": "从能用到能讲清楚",
-      "desc": "trace 与任务级评测；MCP / Subagent / Skill 的边界；手写与主流框架的取舍与映射。"
-    },
-    {
-      "id": "ch6",
-      "no": "终章",
-      "title": "Boss 挑战",
-      "subtitle": "把零件装成一台可交付的 Agent",
-      "desc": "综合代码实战 + 面试串讲：把机制、取舍与证据连成一条线。"
-    }
-  ],
-  "levels": [
-    {
-      "id": "01-what-is-agent",
-      "chapter": "ch1",
-      "title": "什么是 Agent：从「会想」到「会做」",
-      "subtitle": "LLM 是大脑，但还缺控制循环、工具与记忆",
-      "xp": 60,
-      "duration": "约 12 分钟",
-      "goals": [
-        "说清 Agent 的四大组成与各自职责",
-        "用「谁决定下一步」区分 Workflow 与 Agent",
-        "判断什么任务不该 Agent 化"
+      "id": "s01-skeleton",
+      "stage": "st1",
+      "order": 1,
+      "title": "搭起项目骨架，先看清全貌",
+      "subtitle": "15 步路线怎么走、每个文件负责什么、一次任务的调用链长什么样",
+      "goal": "看懂 mini-lank 的框架和调用链，并写出配置模块 config.py",
+      "file": "minilank/config.py",
+      "file_action": "实现 load_config：合并默认值、环境变量与 overrides 并校验",
+      "outputs": [
+        "minilank/config.py：load_config(overrides=None, env=None) -> dict",
+        "得到一份所有模块都能安全读取的配置（含 approval 审批模式、workspace、步数与历史预算）"
       ],
-      "diagram": "workflow-vs-agent",
+      "duration": "约 20 分钟",
+      "diagram": "project-skeleton",
       "concept": "agent-basics",
       "quiz_ids": [
         "qf-001",
         "qf-002",
         "qf-005"
       ],
-      "exercise": null,
+      "exercise": "ex-config",
+      "read_files": [
+        "run.py",
+        "README.md",
+        "minilank/__init__.py"
+      ],
       "lank_refs": [
-        "lank/agent/loop.py",
-        "lank/agent/prompts.py",
-        "lank/agent/types.py"
-      ],
-      "sources": [
-        "yupi-ai-route",
-        "anthropic-building-effective-agents",
-        "hello-agents"
-      ],
-      "interview_tip": "面试先别背定义：先用「谁决定下一步」区分 Workflow 与 Agent，再补四大组成和不该用 Agent 的场景。",
-      "order": 1,
-      "lesson": "lessons/01-what-is-agent.md"
-    },
-    {
-      "id": "02-react-loop",
-      "chapter": "ch1",
-      "title": "手写 ReAct 循环：想一步、做一步、看结果",
-      "subtitle": "把 Think → Act → Observe 写成真正会停的循环",
-      "xp": 80,
-      "duration": "约 20 分钟",
-      "goals": [
-        "画出 ReAct 的三拍并说明观察回填",
-        "说清 ReAct 与 Plan-and-Execute / CoT / ToT 的区别",
-        "写出带最大步数与终止条件的循环"
-      ],
-      "diagram": "react-loop",
-      "concept": "react-planning",
-      "quiz_ids": [
-        "qf-003",
-        "qf-004",
-        "qf-008"
-      ],
-      "exercise": "ex-react-loop",
-      "lank_refs": [
-        "lank/ai_client.py",
-        "lank/agent/loop.py",
-        "lank/agent/prompts.py"
+        "lank/config.py",
+        "lank/cli.py",
+        "lank/agent/budget.py"
       ],
       "sources": [
         "anthropic-building-effective-agents",
         "hello-agents",
-        "hf-agents-course"
+        "yupi-ai-route"
       ],
-      "interview_tip": "ReAct 的关键不是「边想边做」，而是把观察写回上下文、在终止条件处停下来。",
+      "interview_tip": "先别背定义：用「谁决定下一步」区分 Workflow 与 Agent，再讲清 Agent 的四个组成部分；框架部分就说你是先定数据契约、再逐层实现并用隐藏测试验收的。",
+      "lesson": "lessons/01-skeleton-config.md"
+    },
+    {
+      "id": "s02-decision",
+      "stage": "st1",
       "order": 2,
-      "lesson": "lessons/02-react-loop.md"
-    },
-    {
-      "id": "03-plan-act-review",
-      "chapter": "ch1",
-      "title": "规划与状态机：先定验收标准，再动手",
-      "subtitle": "PLAN → ACT → REVIEW，审核不过就定向补步",
-      "xp": 80,
-      "duration": "约 18 分钟",
-      "goals": [
-        "解释三阶段状态机及各自输入输出",
-        "说明验收标准前置与审核迭代/无进展早停",
-        "说出 Reflection 什么时候有效、什么时候有害，以及 HITL 的四个位置"
+      "title": "定下模型决策契约：final 还是 tool",
+      "subtitle": "模型只被允许说两种话：给最终回答，或者请求调用工具",
+      "goal": "实现 types.py：把模型原始返回规范成循环内部使用的决策",
+      "file": "minilank/types.py",
+      "file_action": "实现 normalize_decision：校验并规范 final / tool 两种决策",
+      "outputs": [
+        "minilank/types.py：normalize_decision(raw) -> {\"kind\": \"final\"|\"tool\", ...}",
+        "非法决策统一抛 ValueError，脏数据不会直接流进循环"
       ],
-      "diagram": "state-machine",
-      "concept": "react-planning",
-      "quiz_ids": [
-        "qf-006",
-        "qf-007",
-        "qf-009",
-        "qf-010"
-      ],
-      "exercise": null,
-      "lank_refs": [
-        "lank/agent/loop.py",
-        "lank/agent/planner.py",
-        "lank/agent/reviewer.py",
-        "lank/agent/interaction.py"
-      ],
-      "sources": [
-        "yupi-ai-route",
-        "anthropic-building-effective-agents",
-        "hello-agents"
-      ],
-      "interview_tip": "能说清「验收标准前置」与「无进展早停」，比背 Reflection 定义更加分。",
-      "order": 3,
-      "lesson": "lessons/03-plan-act-review.md"
-    },
-    {
-      "id": "04-tool-calling",
-      "chapter": "ch2",
-      "title": "工具调用：让模型的手脚安全落地",
-      "subtitle": "Function Calling 流程、schema 校验、确认门与容错元数据",
-      "xp": 80,
-      "duration": "约 20 分钟",
-      "goals": [
-        "复述一次完整 Function Calling 往返的消息顺序",
-        "写出清晰不易选错的工具描述与参数 schema",
-        "设计 fail-closed 审批、结构化错误与有边界的重试"
-      ],
-      "diagram": "tool-loop",
+      "duration": "约 15 分钟",
+      "diagram": "workflow-vs-agent",
       "concept": "tool-calling",
       "quiz_ids": [
         "qt-001",
-        "qt-002",
-        "qt-005",
-        "qt-011",
-        "qt-012"
+        "qt-002"
       ],
-      "exercise": "ex-validate-args",
+      "exercise": "ex-normalize-decision",
+      "read_files": [
+        "minilank/llm.py"
+      ],
       "lank_refs": [
-        "lank/tools/__init__.py",
-        "lank/tools/errors.py",
+        "lank/agent/types.py",
         "lank/ai_client.py",
-        "lank/tools/cmd_exec.py"
+        "lank/agent/prompts.py"
       ],
       "sources": [
-        "yupi-ai-route",
         "hello-agents",
-        "ms-agents-beginners"
+        "ms-agents-beginners",
+        "yupi-ai-route"
       ],
-      "interview_tip": "讲工具别只说「注册函数」：schema、校验、审批、错误分类、重试边界一个都别漏。",
-      "order": 4,
-      "lesson": "lessons/04-tool-calling.md"
+      "interview_tip": "Function Calling 的完整往返：带 tools 请求 → 模型返回 tool call → 代码校验参数、执行工具 → 把结果作为观察回填 → 模型再决定下一步；决策契约就是这条链上最窄的关口。",
+      "lesson": "lessons/02-decision-contract.md"
     },
     {
-      "id": "05-context-engineering",
-      "chapter": "ch2",
-      "title": "上下文工程：工作台上只放当下要用的",
-      "subtitle": "上下文五件套、污染与腐烂、裁剪与预算",
-      "xp": 80,
-      "duration": "约 18 分钟",
-      "goals": [
-        "说出上下文的五个组成部分",
-        "解释上下文污染与上下文腐烂",
-        "掌握按阶段裁剪工具、终结型收尾、历史/输出裁剪与预算护栏"
+      "id": "s03-context",
+      "stage": "st2",
+      "order": 3,
+      "title": "装配上下文：工作台上只放当下要用的",
+      "subtitle": "system + 历史 + 当前任务；历史太长就按字符预算裁剪",
+      "goal": "实现 context.py：历史裁剪 trim_history 与消息组装 build_messages",
+      "file": "minilank/context.py",
+      "file_action": "实现 trim_history 与 build_messages",
+      "outputs": [
+        "minilank/context.py：trim_history(messages, max_chars) 与 build_messages(...)",
+        "供核心循环每次请求模型时组装 messages，不修改调用方的历史列表"
       ],
+      "duration": "约 20 分钟",
       "diagram": "context-budget",
       "concept": "context-engineering",
       "quiz_ids": [
         "qt-003",
-        "qt-004",
         "qt-007",
         "qt-008",
         "qt-009",
         "qe-005",
         "qe-006"
       ],
-      "exercise": "ex-trim-history",
+      "exercise": "ex-context",
+      "read_files": [
+        "minilank/prompts.py"
+      ],
       "lank_refs": [
-        "lank/agent/toolset.py",
+        "lank/agent/context.py",
         "lank/ai_client.py",
-        "lank/agent/planner.py",
-        "lank/agent/trace.py"
+        "lank/agent/toolset.py"
       ],
       "sources": [
         "anthropic-context-engineering",
         "yupi-ai-route",
         "ms-agents-beginners"
       ],
-      "interview_tip": "上下文工程一句话：在正确的时刻，把正确且最少的信息放进窗口；省下的 token 要能用数据证明。",
-      "order": 5,
-      "lesson": "lessons/05-context-engineering.md"
+      "interview_tip": "上下文工程一句话：在正确的时刻，把正确且最少的信息放进窗口；裁剪、截断、缓存都是省 token 的手段，但要讲清对正确性的影响。",
+      "lesson": "lessons/03-context.md"
     },
     {
-      "id": "06-memory",
-      "chapter": "ch3",
-      "title": "记忆系统：记住该记的，召回该召回的",
-      "subtitle": "四层记忆、加权检索打分、注入上限与可解释性",
-      "xp": 80,
-      "duration": "约 18 分钟",
-      "goals": [
-        "区分工作/情景/语义/程序性四层记忆",
-        "解释相关性×新鲜度×重要性加权与关键词/向量/混合检索取舍",
-        "说明为什么注入要有上限，以及显式事实为何不能只靠向量"
+      "id": "s04-tools",
+      "stage": "st2",
+      "order": 4,
+      "title": "工具注册表：让模型的手脚安全落地",
+      "subtitle": "注册、schema、参数校验、审批门、错误分类，一个入口全管住",
+      "goal": "实现 tools/__init__.py：validate_arguments 与 ToolRegistry",
+      "file": "minilank/tools/__init__.py",
+      "file_action": "实现参数校验器与工具注册表（注册 / schema / 审批 / 执行）",
+      "outputs": [
+        "minilank/tools/__init__.py：validate_arguments(schema, arguments)",
+        "ToolRegistry：register / schema / get / execute，execute 永远返回观察字符串而不是抛异常"
       ],
+      "duration": "约 25 分钟",
+      "diagram": "tool-loop",
+      "concept": "tool-calling",
+      "quiz_ids": [
+        "qt-005",
+        "qt-011",
+        "qt-012"
+      ],
+      "exercise": "ex-tool-registry",
+      "read_files": [
+        "minilank/tools/errors.py"
+      ],
+      "lank_refs": [
+        "lank/tools/__init__.py",
+        "lank/tools/errors.py",
+        "lank/ai_client.py"
+      ],
+      "sources": [
+        "hello-agents",
+        "ms-agents-beginners",
+        "yupi-ai-route"
+      ],
+      "interview_tip": "讲工具别只说「注册函数」：schema 校验、审批门、结构化错误、重试边界、幂等缓存，一个都别漏。",
+      "lesson": "lessons/04-tool-registry.md"
+    },
+    {
+      "id": "s05-builtin",
+      "stage": "st2",
+      "order": 5,
+      "title": "内置工具与路径沙箱：算得对，也写不出去",
+      "subtitle": "安全计算器 + 工作区读写；所有路径都必须落在工作区内",
+      "goal": "实现 tools/builtin.py：safe_path、calculator、register_builtin_tools",
+      "file": "minilank/tools/builtin.py",
+      "file_action": "实现路径沙箱、AST 安全计算器，并把三个工具注册进注册表",
+      "outputs": [
+        "minilank/tools/builtin.py：safe_path / calculator / register_builtin_tools",
+        "calculator、read_file、write_file 三个工具，write_file 需要审批"
+      ],
+      "duration": "约 25 分钟",
+      "diagram": "security-layers",
+      "concept": "reliability-security",
+      "quiz_ids": [
+        "qt-006",
+        "qt-010",
+        "qm-010"
+      ],
+      "exercise": "ex-builtin-tools",
+      "read_files": [
+        "minilank/tools/errors.py"
+      ],
+      "lank_refs": [
+        "lank/tools/file_ops.py",
+        "lank/tools/cmd_exec.py",
+        "lank/agent/untrusted.py",
+        "lank/agent/interaction.py"
+      ],
+      "sources": [
+        "ms-agents-beginners",
+        "yupi-ai-route",
+        "hello-agents"
+      ],
+      "interview_tip": "安全题按「模型 → 工具 → 外部内容」三层答：确认门 fail-closed、工作区沙箱用 realpath + commonpath、外部内容只当资料；并主动说明 shell 级隔离需要 OS/容器兜底。",
+      "lesson": "lessons/05-builtin-tools.md"
+    },
+    {
+      "id": "s06-memory",
+      "stage": "st3",
+      "order": 6,
+      "title": "记忆检索：记住该记的，召回该召回的",
+      "subtitle": "相关性 × 新鲜度 × 重要性，每条召回都能解释",
+      "goal": "实现 memory.py：加权打分并重排记忆",
+      "file": "minilank/memory.py",
+      "file_action": "实现 rank_memories：加权打分、稳定排序、top_k",
+      "outputs": [
+        "minilank/memory.py：rank_memories(query_keywords, memories, top_k=3)",
+        "分数公式可解释、同分稳定、不修改输入"
+      ],
+      "duration": "约 15 分钟",
       "diagram": "memory-layers",
       "concept": "memory",
       "quiz_ids": [
@@ -277,33 +373,34 @@
         "qm-005"
       ],
       "exercise": "ex-score-memory",
+      "read_files": [],
       "lank_refs": [
-        "lank/memory/store.py",
         "lank/memory/retriever.py",
-        "lank/memory/summarizer.py",
-        "lank/memory/vector.py"
+        "lank/memory/store.py",
+        "lank/memory/summarizer.py"
       ],
       "sources": [
         "hello-agents",
         "yupi-ai-route",
         "anthropic-context-engineering"
       ],
-      "interview_tip": "记忆题的高分点：写入、检索、更新、遗忘四件事 + 为什么每条召回都能解释。",
-      "order": 6,
+      "interview_tip": "记忆题的高分点：写入、检索、更新、遗忘四件事，再加上「为什么每条召回都能解释」与「为什么注入必须有上限」。",
       "lesson": "lessons/06-memory.md"
     },
     {
-      "id": "07-rag",
-      "chapter": "ch3",
+      "id": "s07-rag",
+      "stage": "st3",
+      "order": 7,
       "title": "RAG 知识库：先查证据，再回答",
-      "subtitle": "切块、检索、引用、拒答与自动评测",
-      "xp": 80,
-      "duration": "约 20 分钟",
-      "goals": [
-        "画出离线入库与在线检索两阶段流程",
-        "权衡块大小与 overlap、关键词/向量/混合检索",
-        "用 Hit@k / Recall / MRR / NDCG 等指标定位「没召回」还是「生成错」"
+      "subtitle": "切块 → 抽关键词 → 打分检索 → 没证据就拒答",
+      "goal": "实现 kb.py：chunk_text、extract_keywords、retrieve",
+      "file": "minilank/kb.py",
+      "file_action": "实现固定窗口切块、中文 2-gram 关键词抽取与带分数的检索",
+      "outputs": [
+        "minilank/kb.py：chunk_text / extract_keywords / retrieve",
+        "得分为 0 的块直接丢弃，没有证据就返回空列表"
       ],
+      "duration": "约 25 分钟",
       "diagram": "rag-pipeline",
       "concept": "rag",
       "quiz_ids": [
@@ -312,12 +409,12 @@
         "qr-003",
         "qr-004"
       ],
-      "exercise": "ex-chunk-text",
+      "exercise": "ex-rag-retrieve",
+      "read_files": [],
       "lank_refs": [
         "lank/kb.py",
         "lank/kb_eval.py",
-        "lank/tools/kb_tools.py",
-        "lank/kb_cli.py"
+        "lank/tools/kb_tools.py"
       ],
       "sources": [
         "yupi-ai-route",
@@ -325,33 +422,103 @@
         "ms-agents-beginners"
       ],
       "interview_tip": "别只说「接向量库」：切块、检索、引用、拒答，以及检索侧与生成侧分开评估，才是工程答案。",
-      "order": 7,
       "lesson": "lessons/07-rag.md"
     },
     {
-      "id": "08-budget-recovery",
-      "chapter": "ch4",
-      "title": "预算、中止与断点恢复",
-      "subtitle": "给长任务装上刹车和存档点",
-      "xp": 80,
-      "duration": "约 18 分钟",
-      "goals": [
-        "说清 token/时间预算的拦截点与干净中止行为",
-        "解释 checkpoint 与 resume 的接续语义",
-        "理解幂等、写操作不自动重试与错误分类/退避"
+      "id": "s08-trace",
+      "stage": "st4",
+      "order": 8,
+      "title": "轨迹记录：让每一步可回放、可汇总",
+      "subtitle": "run_start → tool_call / tool_result → step_end → run_end，事件流是排障的底稿",
+      "goal": "实现 agent/trace.py：TraceRecorder 与 summarize_events",
+      "file": "minilank/agent/trace.py",
+      "file_action": "实现事件记录器与轨迹汇总函数",
+      "outputs": [
+        "minilank/agent/trace.py：TraceRecorder(clock).emit / summary",
+        "summarize_events(events) -> 工具调用数、完成步数、成功与否、中止原因、token"
       ],
+      "duration": "约 20 分钟",
+      "diagram": "trace-flow",
+      "concept": "evaluation-observability",
+      "quiz_ids": [
+        "qe-001",
+        "qe-002",
+        "qe-004",
+        "qe-010"
+      ],
+      "exercise": "ex-trace",
+      "read_files": [],
+      "lank_refs": [
+        "lank/agent/trace.py",
+        "lank/runs_cli.py",
+        "lank/eval_runner.py"
+      ],
+      "sources": [
+        "hello-agents",
+        "yupi-ai-route",
+        "anthropic-building-effective-agents"
+      ],
+      "interview_tip": "trace 和 logging 的区别：trace 是围绕一次运行的结构化事件流（有步骤、工具、预算、结果），可回放、可断言、可汇总；先答「固定任务集 + 断言 + 和谁比」，再说 LLM-as-judge 的偏差。",
+      "lesson": "lessons/08-trace.md"
+    },
+    {
+      "id": "s09-budget",
+      "stage": "st4",
+      "order": 9,
+      "title": "预算护栏：给长任务装上刹车",
+      "subtitle": "token、时间、工具调用次数三个维度，谁先到线谁拦",
+      "goal": "实现 agent/budget.py：RunBudget",
+      "file": "minilank/agent/budget.py",
+      "file_action": "实现 RunBudget：上限校验与三维度检查",
+      "outputs": [
+        "minilank/agent/budget.py：RunBudget(max_tokens, max_seconds, max_tool_calls, clock)",
+        "check(tokens_used, tool_calls) 按 token → 时间 → 工具次数返回中止原因"
+      ],
+      "duration": "约 15 分钟",
       "diagram": "budget-recovery",
       "concept": "reliability-security",
       "quiz_ids": [
         "qm-006",
-        "qm-007",
-        "qm-008",
         "qm-009",
-        "qapi-006"
+        "qapi-004"
       ],
-      "exercise": "ex-prepare-resume",
+      "exercise": "ex-budget",
+      "read_files": [],
       "lank_refs": [
         "lank/agent/budget.py",
+        "lank/ai_client.py",
+        "lank/resilience.py"
+      ],
+      "sources": [
+        "yupi-ai-route",
+        "hello-agents",
+        "ms-agents-beginners"
+      ],
+      "interview_tip": "长任务三件套：预算护栏、checkpoint、幂等；答预算题时主动说清「在哪里检查、超限后干净返回什么、调用方怎么感知」。",
+      "lesson": "lessons/09-budget.md"
+    },
+    {
+      "id": "s10-checkpoint",
+      "stage": "st4",
+      "order": 10,
+      "title": "断点恢复：暂停不是清空，而是存档",
+      "subtitle": "从存档里算出哪些步骤已经完成、哪些还要接着跑",
+      "goal": "实现 agent/checkpoint.py：prepare_resume",
+      "file": "minilank/agent/checkpoint.py",
+      "file_action": "实现 prepare_resume：校验可恢复性并整理待执行步骤",
+      "outputs": [
+        "minilank/agent/checkpoint.py：prepare_resume(state)",
+        "过滤已完成步骤、把 in_progress 重置为 pending，不修改传入存档"
+      ],
+      "duration": "约 15 分钟",
+      "diagram": "state-machine",
+      "concept": "reliability-security",
+      "quiz_ids": [
+        "qm-008"
+      ],
+      "exercise": "ex-prepare-resume",
+      "read_files": [],
+      "lank_refs": [
         "lank/agent/checkpoint.py",
         "lank/resume_cli.py",
         "lank/agent/loop.py"
@@ -361,70 +528,38 @@
         "hello-agents",
         "ms-agents-beginners"
       ],
-      "interview_tip": "长任务三件套：预算护栏、checkpoint、幂等；说清「中止不是清空，而是存档」。",
-      "order": 8,
-      "lesson": "lessons/08-budget-recovery.md"
+      "interview_tip": "断点恢复三问：存档里存什么（状态 + 计划 + 已用轮次）、怎么判断能恢复、恢复后从哪一步接着跑；强调「中止不是清空，而是存档」。",
+      "lesson": "lessons/10-checkpoint.md"
     },
     {
-      "id": "09-security",
-      "chapter": "ch4",
-      "title": "安全防线：审批、沙箱与注入防护",
-      "subtitle": "模型会犯错，也会被骗：默认拒绝，逐层兜底",
-      "xp": 80,
-      "duration": "约 18 分钟",
-      "goals": [
-        "区分直接/间接提示词注入并说出防范层次",
-        "解释确认门 fail-closed 与命令白名单的元字符校验",
-        "实现规范化路径判断的工作区沙箱"
+      "id": "s11-resilience",
+      "stage": "st4",
+      "order": 11,
+      "title": "调用稳定性：重试与三态熔断",
+      "subtitle": "瞬时错误重试，持续故障快速失败；别让一次抖动拖垮整条链",
+      "goal": "实现 resilience.py：CircuitBreaker 与 call_with_retry",
+      "file": "minilank/resilience.py",
+      "file_action": "实现三态熔断器与带熔断配合的重试函数",
+      "outputs": [
+        "minilank/resilience.py：CircuitBreaker（closed / open / half_open）",
+        "call_with_retry(func, max_attempts, retry_on, breaker)"
       ],
-      "diagram": "security-layers",
-      "concept": "reliability-security",
-      "quiz_ids": [
-        "qt-006",
-        "qt-010",
-        "qm-010"
-      ],
-      "exercise": "ex-safe-path",
-      "lank_refs": [
-        "lank/tools/file_ops.py",
-        "lank/tools/__init__.py",
-        "lank/agent/untrusted.py",
-        "lank/agent/interaction.py"
-      ],
-      "sources": [
-        "ms-agents-beginners",
-        "yupi-ai-route",
-        "hello-agents"
-      ],
-      "interview_tip": "安全题按「模型 → 工具 → 外部内容」三层答，并主动说明 shell 级隔离需要 OS/容器兜底。",
-      "order": 9,
-      "lesson": "lessons/09-security.md"
-    },
-    {
-      "id": "10-api-engineering",
-      "chapter": "ch4",
-      "title": "API 工程：让模型调用稳定、省钱、可观测",
-      "subtitle": "结构化输出、缓存命中、重试降级、熔断限流与配额",
-      "xp": 80,
-      "duration": "约 18 分钟",
-      "goals": [
-        "说出结构化输出的降级链与校验步骤",
-        "正确分类可重试/可降级/直接失败的错误",
-        "解释熔断三态、限流配额与 Prompt Caching 的收益统计"
-      ],
+      "duration": "约 25 分钟",
       "diagram": "api-resilience",
       "concept": "api-engineering",
       "quiz_ids": [
         "qapi-001",
         "qapi-002",
         "qapi-003",
-        "qapi-004",
-        "qapi-005"
+        "qapi-005",
+        "qapi-006",
+        "qm-007"
       ],
-      "exercise": null,
+      "exercise": "ex-resilience",
+      "read_files": [],
       "lank_refs": [
-        "lank/ai_client.py",
         "lank/resilience.py",
+        "lank/ai_client.py",
         "lank/utils.py"
       ],
       "sources": [
@@ -432,99 +567,151 @@
         "anthropic-context-engineering",
         "langchain-academy"
       ],
-      "interview_tip": "记牢：401 不重试也不降级；429/5xx 退避重试；熔断按模型维度，日配额看当日累计 token。",
-      "order": 10,
-      "lesson": "lessons/10-api-engineering.md"
+      "interview_tip": "记牢：401 不重试也不降级；429/5xx 退避重试；熔断按模型维度三态切换（closed → open → half_open）；日配额看当日累计 token。",
+      "lesson": "lessons/11-resilience.md"
     },
     {
-      "id": "11-trace-eval",
-      "chapter": "ch5",
-      "title": "可观测与评测：让每一步可回放、可比较",
-      "subtitle": "trace 事件流、断言评测、成本对比与 LLM-as-Judge 边界",
-      "xp": 80,
-      "duration": "约 18 分钟",
-      "goals": [
-        "说清 trace 与 logging 的区别及关键事件",
-        "设计固定任务集 + 自动断言的评测流程",
-        "知道 LLM-as-Judge 的偏差与缓解方式，以及 Harness 的职责"
+      "id": "s12-loop",
+      "stage": "st5",
+      "order": 12,
+      "title": "核心循环：把上下文、工具、预算、轨迹装进 run_agent",
+      "subtitle": "Think → Act → Observe，每一轮都知道自己为什么停下",
+      "goal": "实现 agent/loop.py：run_agent",
+      "file": "minilank/agent/loop.py",
+      "file_action": "实现 run_agent：组装 messages、调用模型、执行工具、回填观察、检查预算与步数、记录轨迹",
+      "outputs": [
+        "minilank/agent/loop.py：run_agent(task, llm, registry, ...) -> {status, answer, steps, tool_calls, reason}",
+        "预算 / 步数两条中止路径 + 成功路径，都会发出对应的 trace 事件"
       ],
+      "duration": "约 35 分钟",
+      "diagram": "react-loop",
+      "concept": "react-planning",
+      "quiz_ids": [
+        "qf-003",
+        "qf-004",
+        "qf-006",
+        "qf-007",
+        "qf-008",
+        "qf-009",
+        "qf-010"
+      ],
+      "exercise": "ex-agent-loop",
+      "read_files": [
+        "minilank/llm.py",
+        "minilank/prompts.py"
+      ],
+      "lank_refs": [
+        "lank/agent/loop.py",
+        "lank/ai_client.py",
+        "lank/agent/toolset.py",
+        "lank/agent/planner.py"
+      ],
+      "sources": [
+        "anthropic-building-effective-agents",
+        "hello-agents",
+        "hf-agents-course"
+      ],
+      "interview_tip": "ReAct 的关键不是「边想边做」，而是把观察写回上下文、在终止条件处干净地停下来；能把「验收标准前置、无进展早停、审批与预算放哪」讲清楚，比背定义更加分。",
+      "lesson": "lessons/12-loop.md"
+    },
+    {
+      "id": "s13-assemble",
+      "stage": "st5",
+      "order": 13,
+      "title": "装配入口：把零件装成能跑的项目",
+      "subtitle": "配置 → 工具注册表 → 轨迹 → 循环，一条线穿起来；python run.py --demo 跑通",
+      "goal": "实现 cli.py：build_agent 与 main，跑通端到端离线演示",
+      "file": "minilank/cli.py",
+      "file_action": "实现 build_agent 装配函数与命令行入口 main",
+      "outputs": [
+        "minilank/cli.py：build_agent(llm, ...) 与 main(argv)",
+        "python run.py --demo 能在工作区写出 notes/result.txt 并给出最终回答"
+      ],
+      "duration": "约 25 分钟",
+      "diagram": "system-blueprint",
+      "concept": "api-engineering",
+      "quiz_ids": [
+        "qt-004"
+      ],
+      "exercise": "ex-assemble",
+      "read_files": [
+        "run.py",
+        "minilank/llm.py",
+        "minilank/prompts.py"
+      ],
+      "lank_refs": [
+        "lank/cli.py",
+        "lank/runner.py",
+        "lank/config.py",
+        "lank/__main__.py"
+      ],
+      "sources": [
+        "hello-agents",
+        "yupi-ai-route",
+        "anthropic-building-effective-agents"
+      ],
+      "interview_tip": "面试讲项目时，画出这张装配图：入口 → 配置 → 注册表/内置工具 → 循环 ↔ LLM，旁挂轨迹/预算/审批；说明每层为什么拆开、怎么用 MockLLM 离线验证。",
+      "lesson": "lessons/13-assemble.md"
+    },
+    {
+      "id": "s14-eval",
+      "stage": "st5",
+      "order": 14,
+      "title": "离线评测：让项目可回归、可比较",
+      "subtitle": "固定任务集 + 断言 + 通过率报告，改完代码跑一遍就知道有没有退化",
+      "goal": "实现 eval.py：check_result 与 evaluate_cases",
+      "file": "minilank/eval.py",
+      "file_action": "实现断言检查与用例集评测汇总",
+      "outputs": [
+        "minilank/eval.py：check_result(case, result) 与 evaluate_cases(cases, runner)",
+        "返回 total / passed / failed / pass_rate / failures 报告，runner 异常不中断整批评测"
+      ],
+      "duration": "约 20 分钟",
       "diagram": "eval-loop",
       "concept": "evaluation-observability",
       "quiz_ids": [
-        "qe-001",
-        "qe-002",
-        "qe-003",
-        "qe-004",
-        "qe-010"
+        "qe-003"
       ],
-      "exercise": "ex-summarize-trace",
+      "exercise": "ex-eval",
+      "read_files": [],
       "lank_refs": [
-        "lank/agent/trace.py",
         "lank/eval_runner.py",
         "lank/eval_cli.py",
-        "lank/runs_cli.py"
+        "evals/smoke.json"
       ],
       "sources": [
         "yupi-ai-route",
         "hello-agents",
         "anthropic-building-effective-agents"
       ],
-      "interview_tip": "评测先回答「固定任务集是什么、断言什么、和谁比」，再说 LLM-as-judge 的偏差与缓解。",
-      "order": 11,
-      "lesson": "lessons/11-trace-eval.md"
+      "interview_tip": "评测先回答「固定任务集是什么、断言什么、和谁比」，再讲 LLM-as-judge 的偏差与缓解；项目里能拿出通过率报告和失败用例，比空谈指标更有说服力。",
+      "lesson": "lessons/14-eval.md"
     },
     {
-      "id": "12-mcp-subagent-skill",
-      "chapter": "ch5",
-      "title": "扩展边界：MCP、Subagent 与 Skill",
-      "subtitle": "外部工具、上下文隔离与渐进披露",
-      "xp": 80,
-      "duration": "约 18 分钟",
-      "goals": [
-        "说清 MCP 的 Host/Client/Server 与 Tools/Resources/Prompts",
-        "区分 FC / MCP / Skill / Subagent / 程序性记忆",
-        "说出 Subagent 的限制与 Skill 的渐进加载流程"
+      "id": "s15-wrapup",
+      "stage": "st5",
+      "order": 15,
+      "title": "项目收尾：导出、跑起来，再讲成一段经历",
+      "subtitle": "下载完整 mini-lank，对照 lank 看清扩展方向，准备 3 分钟项目介绍",
+      "goal": "导出并运行项目，把 15 步串成一段能应对追问的项目经历",
+      "file": null,
+      "file_action": "",
+      "outputs": [
+        "一份可运行的 mini-lank 项目（页面右上「下载项目 zip」）",
+        "一段 3 分钟项目介绍 + 对 MCP / Subagent / Skill / 框架选型的取舍表达"
       ],
-      "diagram": "protocol-map",
-      "concept": "multi-agent-protocols",
+      "duration": "约 20 分钟",
+      "diagram": "framework-map",
+      "extra_diagrams": [
+        "protocol-map"
+      ],
+      "concept": "frameworks",
       "quiz_ids": [
         "qe-007",
         "qe-008",
         "qe-009",
         "qe-011",
-        "qe-012"
-      ],
-      "exercise": null,
-      "lank_refs": [
-        "lank/mcp_client.py",
-        "lank/tools/subagent_tools.py",
-        "lank/skills.py",
-        "lank/tools/skill_tools.py"
-      ],
-      "sources": [
-        "hello-agents",
-        "yupi-ai-route",
-        "ms-agents-beginners"
-      ],
-      "interview_tip": "一句话区分：FC 是机制、MCP 是连接、Skill 是流程、Subagent 是隔离执行、程序性记忆是自动沉淀。",
-      "order": 12,
-      "lesson": "lessons/12-mcp-subagent-skill.md"
-    },
-    {
-      "id": "13-frameworks",
-      "chapter": "ch5",
-      "title": "框架对比与选型：什么时候不用框架",
-      "subtitle": "手写 vs LangGraph / CrewAI / AutoGen / OpenAI Agents SDK / 低代码",
-      "xp": 60,
-      "duration": "约 15 分钟",
-      "goals": [
-        "说出手写与框架的取舍",
-        "把 lank 概念一一映射到 LangGraph",
-        "给出框架选型的判断标准与面试答法"
-      ],
-      "diagram": "framework-map",
-      "concept": "frameworks",
-      "quiz_ids": [
+        "qe-012",
         "qfw-001",
         "qfw-002",
         "qfw-003",
@@ -532,57 +719,23 @@
         "qfw-005"
       ],
       "exercise": null,
+      "read_files": [
+        "README.md",
+        "run.py"
+      ],
       "lank_refs": [
-        "lank/agent/loop.py",
-        "lank/agent/checkpoint.py",
-        "lank/agent/interaction.py",
-        "lank/agent/trace.py"
+        "lank/mcp_client.py",
+        "lank/tools/subagent_tools.py",
+        "lank/skills.py",
+        "lank/agent/toolset.py"
       ],
       "sources": [
         "langchain-academy",
-        "anthropic-building-effective-agents",
-        "yupi-ai-route"
-      ],
-      "interview_tip": "先答判断标准（是否需要显式状态图/中断/恢复/编排/观测），再讲取舍，最后落到 lank 映射。",
-      "order": 13,
-      "lesson": "lessons/13-frameworks.md"
-    },
-    {
-      "id": "14-boss",
-      "chapter": "ch6",
-      "title": "Boss 挑战：造一台可交付的 Agent",
-      "subtitle": "整合循环、工具审批、预算与可观测，然后去讲好这个项目",
-      "xp": 160,
-      "duration": "约 30 分钟",
-      "goals": [
-        "实现带审批、异常分类、步数与工具上限的受控运行时",
-        "把 14 关知识串成 3 分钟项目介绍",
-        "从容应对安全、恢复、评测、框架的综合追问"
-      ],
-      "diagram": "system-blueprint",
-      "concept": null,
-      "quiz_ids": [
-        "qf-009",
-        "qt-010",
-        "qm-008",
-        "qe-003",
-        "qfw-001"
-      ],
-      "exercise": "ex-boss-runtime",
-      "lank_refs": [
-        "lank/agent/loop.py",
-        "lank/agent/budget.py",
-        "lank/agent/trace.py",
-        "lank/eval_runner.py"
-      ],
-      "sources": [
         "mianshiya",
-        "yupi-ai-route",
         "hello-agents-interview"
       ],
-      "interview_tip": "Boss 不看背了多少，看能否把「机制 → 取舍 → 证据（代码/测试/数据）」连成一条线。",
-      "order": 14,
-      "lesson": "lessons/14-boss.md"
+      "interview_tip": "收尾表达按「问题 → 设计 → 取舍 → 证据」：迷你版解决什么问题、每层怎么拆、为什么手写不用框架、有哪些测试与离线评测数据；再顺势说明项目变大后会怎么接 MCP、Subagent 和 Skill。",
+      "lesson": "lessons/15-wrapup.md"
     }
   ]
 }

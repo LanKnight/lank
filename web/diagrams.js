@@ -1,4 +1,4 @@
-/* diagrams.js - 课程结构可视化（14 个图）
+/* diagrams.js - 课程结构可视化（16 个图）
  * 纯原生 JS + SVG/HTML，无依赖。每个图输出统一结构：
  *   .diagram[data-diagram] > .diagram-canvas（[data-step] 节点）+ .diagram-controls + .dg-caption
  * 交互（点击步骤 / 播放流程）由 app.js 的 initDiagrams() 统一绑定。
@@ -529,7 +529,95 @@
     return shell('system-blueprint', svg(900, 526, body), steps);
   }
 
+  /* ---------- 15. 项目骨架（mini-lank 全貌） ---------- */
+  function projectSkeleton() {
+    var steps = [
+      { label: '入口与装配', desc: 'run.py 只负责调用 cli.main；cli.build_agent 读配置、建工具注册表、挂轨迹，返回绑定好依赖的 run 闭包。' },
+      { label: '模型边界与契约', desc: 'llm.complete(messages, tools) 是模型唯一接口（离线用 MockLLM）；types.normalize_decision 把原始返回规范成 final / tool。' },
+      { label: '上下文与工具', desc: 'context 拼 system + 裁剪后的历史 + task；ToolRegistry 做参数校验、审批、错误分类；builtin 提供计算器与工作区读写（路径沙箱）。' },
+      { label: '记忆与知识', desc: 'memory.rank_memories 选 top_k 记忆拼成 memory_block；kb.chunk_text / retrieve 给出带分数的证据，没命中就拒答。' },
+      { label: '守护模块', desc: 'trace 记录事件流；budget 每轮检查 token / 时间 / 工具次数；checkpoint 算出续跑步骤；resilience 负责重试与三态熔断。' },
+      { label: '核心循环与验收', desc: 'loop.run_agent 把上下文、工具、预算、轨迹装进 Think → Act → Observe；cli 的 main 跑通离线 demo；eval 用固定任务集给出通过率。' }
+    ];
+    var body = '';
+    body += '<text class="dg-kicker" x="14" y="20">mini-lank 项目骨架 · 骨架文件（骨架提供）与 ⑭ 个待补全模块</text>';
+    // band 0
+    body += '<text class="dg-layer" x="14" y="64">入口与装配</text>';
+    body += box(100, 36, 130, 54, 'run.py', '骨架 · 入口', 0);
+    body += box(244, 36, 330, 54, 'cli.py ⑬', 'build_agent：装配 + run 闭包', 0);
+    body += box(588, 36, 286, 54, 'config.py ①', '默认值 ← env ← overrides', 0);
+    body += hArrow(236, 63, 241, 0);
+    body += hArrow(580, 63, 585, 0);
+    // band 1
+    body += '<text class="dg-layer" x="14" y="140">模型边界</text>';
+    body += box(100, 112, 150, 54, 'llm.py', '骨架 · complete()', 1);
+    body += box(266, 112, 320, 54, 'types.py ②', 'normalize_decision → final / tool', 1);
+    body += box(606, 112, 268, 54, 'prompts.py', '骨架 · 系统提示词', 1);
+    body += note(100, 186, '模型只被允许说两种话：给最终回答，或请求调用工具；脏数据在入口就被拦下。', 1);
+    // band 2
+    body += '<text class="dg-layer" x="14" y="242">上下文与工具</text>';
+    body += box(100, 214, 176, 56, 'context.py ③', 'trim_history / build_messages', 2);
+    body += box(288, 214, 196, 56, 'tools/__init__.py ④', 'validate + ToolRegistry', 2);
+    body += box(496, 214, 220, 56, 'tools/builtin.py ⑤', '计算器 / 读写 / 路径沙箱', 2);
+    body += box(728, 214, 146, 56, 'tools/errors.py', '骨架 · ToolError', 2);
+    // band 3
+    body += '<text class="dg-layer" x="14" y="344">记忆与知识</text>';
+    body += box(100, 316, 300, 56, 'memory.py ⑥', 'rank_memories：0.4 / 0.3 / 0.3 加权', 3);
+    body += box(420, 316, 300, 56, 'kb.py ⑦', 'chunk_text / extract_keywords / retrieve', 3);
+    body += note(736, 340, '拼成 memory_block', 3);
+    body += note(736, 362, '或带编号的证据上下文', 3);
+    // band 4
+    body += '<text class="dg-layer" x="14" y="446">守护模块</text>';
+    body += box(100, 418, 180, 56, 'agent/trace.py ⑧', 'TraceRecorder / summarize', 4);
+    body += box(294, 418, 180, 56, 'agent/budget.py ⑨', 'token / 时间 / 工具次数', 4);
+    body += box(488, 418, 190, 56, 'agent/checkpoint.py ⑩', 'prepare_resume 续跑', 4);
+    body += box(690, 418, 184, 56, 'resilience.py ⑪', '重试 + 三态熔断', 4);
+    // band 5
+    body += '<text class="dg-layer" x="14" y="542">核心与验收</text>';
+    body += box(100, 514, 360, 58, 'agent/loop.py ⑫', 'run_agent：Think → Act → Observe', 5);
+    body += box(476, 514, 186, 58, 'eval.py ⑭', '断言 + 通过率报告', 5);
+    body += box(678, 514, 196, 58, 'python run.py --demo', '可运行的 mini-lank', 5);
+    body += hArrow(462, 543, 474, 5);
+    body += hArrow(664, 543, 676, 5);
+    return shell('project-skeleton', svg(900, 592, body), steps);
+  }
+
+  /* ---------- 16. 轨迹事件流（trace-flow） ---------- */
+  function traceFlow() {
+    var steps = [
+      { label: 'run_start', desc: '运行开始：记录任务文本，标记事件流的起点。' },
+      { label: 'tool_call / tool_result', desc: '每次调用工具前发 tool_call（step、name、args），执行后发 tool_result（step、name、observation）——summarize 只数 tool_call。' },
+      { label: 'step_end', desc: '模型给出最终回答时发 step_end(step, status="done")，表示有一个成功完成的步骤。' },
+      { label: 'run_end / run_aborted', desc: '正常结束发 run_end(success=True, usage={total_tokens})；预算或步数中止时先发 run_aborted(reason)，再发 run_end(success=False)。' },
+      { label: 'TraceRecorder 记录', desc: 'emit(type, **data) 追加 {"type", "ts", "data"} 到 events；clock 可注入假时钟，便于测试时间戳。' },
+      { label: 'summarize_events 汇总', desc: '输出 tool_calls、steps_done、success、aborted_reason、total_tokens；最后一个 run_end / run_aborted 生效。' }
+    ];
+    var body = '';
+    body += '<text class="dg-kicker" x="14" y="20">一次运行的轨迹：事件流 → 汇总 → 评测与排障</text>';
+    // 主流程
+    body += box(20, 44, 140, 54, 'run_start', 'task', 0);
+    body += box(196, 44, 234, 54, 'tool_call', 'step / name / args', 1);
+    body += box(196, 118, 234, 54, 'tool_result', 'step / name / observation', 1);
+    body += box(466, 44, 170, 54, 'step_end', 'status = done', 2);
+    body += box(466, 118, 170, 54, 'run_end', 'success + usage', 3);
+    body += box(466, 192, 170, 54, 'run_aborted', 'reason', 3);
+    body += hArrow(162, 71, 191, 0);
+    body += hArrow(313, 100, 313, 113, 1);
+    body += hArrow(430, 71, 460, 2);
+    body += hArrow(430, 145, 460, 3);
+    body += note(652, 78, '正常路径：done 后收尾', 2);
+    body += note(652, 152, '中止路径：budget / max_steps', 3);
+    body += note(652, 226, '1 个 tool_call = 1 次工具调用', 1);
+    // 记录与汇总
+    body += box(20, 276, 400, 64, 'TraceRecorder.emit(type, **data)', 'events = [{"type", "ts", "data"}, ...]', 4);
+    body += box(480, 276, 400, 64, 'summarize_events(events)', 'tool_calls · steps_done · success · aborted_reason · total_tokens', 5);
+    body += hArrow(422, 308, 476, 5);
+    return shell('trace-flow', svg(900, 360, body), steps);
+  }
+
   var BUILDERS = {
+    'project-skeleton': projectSkeleton,
+    'trace-flow': traceFlow,
     'workflow-vs-agent': workflowVsAgent,
     'react-loop': reactLoop,
     'state-machine': stateMachine,

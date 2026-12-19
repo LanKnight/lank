@@ -32,7 +32,7 @@ lank 在 **ReAct 主循环（分类→规划→逐步执行→验收审核→迭
 - **P2**：工具级容错元数据、最小 RAG、Subagent、结构化输出与模型回退/路由
 - **不纳入代码范围**：模型训练/RLHF/Agentic RL、VLM 原理等，仅保留学习卡片与八股题库
 
-> **进展（2026-12-18）**：P0、P1、**P2 全部落地**；**求职向内容 + 交互式学习网页已完成并按反馈重做为闯关路线**（`lank web` 首页：**6 章 14 关**一条龙 —— 讲义 / 14 个结构可视化 / 59 道八股编入各关 / 9 个代码实战隐藏测试过关 / XP 段位与解锁；资料库与实验室保留概念卡/题库/轨迹/记忆/评测/求职指南）。离线测试 **135 个（11 skipped）**。下方第 1/2 节矩阵为 **初始盘点快照**，最新状态以第 5 节「进展记录」为准；网页先在 lank 仓库内本地审核体验，后续由用户自行合并到 lankhub（本项目不修改 lankhub）。
+> **进展（2026-12-19）**：P0、P1、**P2 全部落地**；**学习网页按二次反馈重做为「从零搭建 mini-lank」项目搭建路线**（`lank web` 首页：项目进度 + 项目蓝图 + 5 阶段 15 步，14 个代码模块从骨架到装配逐块补全并通过 80 条隐藏断言，收尾导出可运行 zip；无 XP/段位/闯关关卡；资料库与实验室保留概念卡/题库/轨迹/记忆/评测/求职指南）。离线测试 **136 个（11 skipped）**。下方第 1/2 节矩阵为 **初始盘点快照**，最新状态以第 5 节「进展记录」为准；网页先在 lank 仓库内本地审核体验，后续由用户自行合并到 lankhub（本项目不修改 lankhub）。
 
 ## 1. 能力缺口矩阵（功能维度）
 
@@ -355,3 +355,27 @@ lank 在 **ReAct 主循环（分类→规划→逐步执行→验收审核→迭
 - 测试：新增 `TestCourse` 3 例 + `TestWeb` 课程与代码运行 HTTP 端点 1 例；总计 **135 tests OK（11 skipped）**
 - 端到端浏览器验证（CDP）：预览模式进入第 2 关 → 标记全部八股 + 运行参考解 4/4 通过 → 完成本关 +80 XP → 解锁下一关 → 地图进度 1/14；14 个可视化图批量渲染检查；第 6 关表格渲染；概念卡/题库等原页面测试无回归
 - 文档同步：`content/README.md` 增加 `course/` 契约与玩法；`web/README.md` 增加 `diagrams.js`、闯关路由/组件、代码练习接口与合并映射；README/todo/learning-roadmap 更新；`lankhub` 仍未改动
+
+### 2026-12-19：按反馈重做为「从零搭建 mini-lank」项目搭建路线（去掉 XP/段位/闯关）
+
+- 反馈：网页风格配色没问题，但内容不对——不是刷题闯关，而是**先引导搭好一个和 lank 同构的框架，再照着框架一块块填代码，直到完整项目做完**；XP、段位、关卡这些游戏化元素不要（「像玩游戏」只是比喻）。
+- 课程内容重写：
+  - `content/course/project/`：新增 mini-lank 项目骨架（7 个骨架文件：`run.py`、`README.md`、`minilank/__init__.py`、`minilank/llm.py` MockLLM、`minilank/prompts.py`、`minilank/tools/errors.py`、`minilank/agent/__init__.py`）
+  - `curriculum.json`：改为 `project`（项目蓝图树）+ 5 阶段 15 步：① 立骨架（config、types）② 上下文与工具（context、tools 注册表、builtin+沙箱）③ 记忆与知识（memory、kb）④ 可靠性与可观测（trace、budget、checkpoint、resilience）⑤ 装上大脑交付项目（agent loop、cli 装配、eval、收尾）；删除 XP/段位/关卡，新增 `file`、`file_action`、`outputs`、`read_files`、`extra_diagrams`；59 道八股改为步骤内的「面试怎么问」参考题（15 步恰好覆盖且不重复）
+  - `lessons/`：15 份「施工讲义」（这一步做什么 / 在框架里的位置 / 核心知识 / 接口规则 / 实现思路 / 常见坑 / 面试怎么问 / 对照 lank 源码 / 一句话记住），旧 14 份闯关讲义移除
+  - `exercises.json`：14 个模块练习（`ex-config`、`ex-normalize-decision`、`ex-context`、`ex-tool-registry`、`ex-builtin-tools`、`ex-score-memory`、`ex-rag-retrieve`、`ex-trace`、`ex-budget`、`ex-prepare-resume`、`ex-resilience`、`ex-agent-loop`、`ex-assemble`、`ex-eval`），每个含 `target_file` + 完整 starter / 参考实现 + 80 条隐藏断言；旧 9 个练习重构进对应模块
+- 后端：
+  - `lank/course.py` 重写：`load_project_scaffold()`、`load_curriculum()` 校验引用与目标文件一致性、`load_course_summary()`（项目蓝图 + 阶段 + 步骤 + 统计）、`get_step_detail()`（施工讲义/八股/练习公开信息/`read_files` 骨架文件内容）、`get_scaffold_file()`；`build_project_tree(files, target_id, code)` 组装「骨架 + 各模块参考实现 + 用户已完成步骤的草稿 + 本次代码」；`run_exercise(id, code, files)` 在临时项目里以 `python -E -s -B` 子进程 `importlib.import_module(目标模块)` 逐条执行断言（10s 超时，黑名单改为允许文件读写、拦截外部进程/网络/动态执行/危险系统调用）；`export_project(files)` 生成可运行 `mini-lank.zip` + `PROGRESS.md`
+  - `web_server.py`：`/api/course/steps/<id>`（兼容旧 `/api/course/levels/<id>`）、`/api/course/scaffold?path=`、`POST /api/code/run` 支持 `files`、`POST /api/project/export`（二进制 zip，带 `Content-Disposition`），请求体上限调到 768KB
+- 前端（纸墨风格保留）：
+  - 首页 `#/learn` 改为「从零搭建 mini-lank」：项目进度（已完成 x/15 步，无 XP/段位）、继续搭建 CTA、下载项目 zip、预览全部步骤/重置；**项目蓝图卡片**（按目录分组展示 21 个项目文件：骨架文件可点击看源码，模块文件显示「第 N 步」与 你已写/下一步要写/待写 状态并可跳转步骤）；5 个阶段 15 步列表（文件路径标签、状态、当前步骤高亮）
+  - 步骤页 `#/learn/<stepId>`：施工说明（本步产出 + 可折叠骨架文件 + 讲义）、它在项目里的位置（结构图，收尾步 2 个图）、动手补全代码（目标文件名、隐藏测试名、提示、编辑器/Tab/Ctrl+Enter/草稿、运行测试、参考实现）、面试怎么问（折叠的八股题同步题库进度、面试答法、概念卡/源码/资料）；右侧目标卡片（目标文件、隐藏测试状态、完成这一步解锁、下一步）
+  - 运行测试时自动带上「已完成步骤」的代码草稿（`files`），后续步骤跑在用户自己的前置模块上；`downloadProject()` 调用导出接口下载 zip
+  - `web/diagrams.js` 新增 `project-skeleton`（mini-lank 五层骨架与 15 步对应关系）与 `trace-flow`（事件流 → TraceRecorder → summarize_events），共 16 个图
+  - localStorage 键改为 `lank.course.progress.v2` / `lank.course.drafts.v2`；`index.html` 文案同步（搭建路线 / 学习中心副标题 / 页脚）
+- 测试与验证：
+  - `TestCourse` 4 例（数据完整性与 59 题覆盖、步骤详情/骨架/错误码、项目态执行器（含草稿覆盖、非法路径、超时、黑名单）、导出 zip 内容与 PROGRESS 标注）+ `TestWeb.test_web_course_endpoints`（新接口、旧路径兼容、files 透传、导出 zip 与 400）；全量 **136 tests OK（11 skipped）**
+  - CDP 无头浏览器实测：从 0 开始逐个 14 个代码步骤填参考实现 → 隐藏测试通过（5/4/7/7/9/4/6/6/5/4/6/8/5/4）→ 完成并解锁下一步 → 收尾步骤渲染 framework-map + protocol-map 并完成 → 首页 15/15、14 个模块「你已写」；页面无 XP/段位/闯关字样
+  - 导出的 zip 解压后独立执行 `python run.py --demo` 返回 0 并写出 `notes/result.txt`（内容 14）
+- 文档同步：`README.md`、`content/README.md`、`web/README.md`、`docs/learning-roadmap.md`、`todo.md`、本节；`lankhub` 仍未改动
+

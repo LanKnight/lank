@@ -6,7 +6,8 @@ web_server.py - LANK 交互式学习网页（纯标准库 HTTP 服务 + 静态�
   或 python -m lank.web_server
 
 页面（web/ 目录，无构建步骤）：
-  学习总览 / 概念卡（对照源码）/ 八股自测（记录进度）/ 任务轨迹（回放 + 发起实验任务）
+  从零搭建 mini-lank（项目蓝图 + 5 阶段 15 步：施工说明 / 结构可视化 / 补全代码过隐藏测试 / 导出 zip）
+  / 概念卡（对照源码）/ 八股自测（记录进度）/ 任务轨迹（回放 + 发起实验任务）
   / 记忆解释 / 评测报告 / 求职指南
 
 API（全部返回 JSON，本地只读为主）：
@@ -22,10 +23,12 @@ API（全部返回 JSON，本地只读为主）：
   POST /api/runs/start          在独立实验目录发起一次任务（后台线程，轮询 /api/runs/<id>）
   GET  /api/memory/explain?q=&top_k=  记忆检索可解释性
   GET  /api/eval/reports        评测集与最近报告（含与上次对比）
-  GET  /api/course              闯关学习路线（章节 / 关卡摘要 / 段位 / 统计）
-  GET  /api/course/levels/<id>  单关详情（讲义 / 可视化 / 八股 / 代码练习 / 参考来源）
+  GET  /api/course              项目搭建路线（项目树 / 阶段 / 步骤摘要 / 统计）
+  GET  /api/course/steps/<id>   单步详情（施工讲义 / 可视化 / 八股 / 代码练习 / 配套骨架文件 / 参考来源）
+  GET  /api/course/scaffold?path=  读取骨架提供的只读文件（如 minilank/llm.py）
   GET  /api/exercises/<id>/solution  代码练习参考实现（按需查看）
-  POST /api/code/run            运行代码练习（{exercise_id, code}，本地临时目录 + 隐藏测试）
+  POST /api/code/run            运行代码练习（{exercise_id, code, files?}，临时项目目录 + 隐藏测试）
+  POST /api/project/export      导出完整 mini-lank 项目 zip（{files?}，未完成模块用参考实现补齐）
 
 安全/隔离：
   - 默认只监听 127.0.0.1；静态文件与 /api/code 都做真实路径边界校验
@@ -85,7 +88,7 @@ TEXT_FILE_EXTS = {
     ".html", ".yml", ".yaml", ".cfg", ".ini", ".cmd", ".sh",
 }
 MAX_CODE_BYTES = 512 * 1024
-MAX_BODY_BYTES = 200 * 1024
+MAX_BODY_BYTES = 768 * 1024
 
 LEARNING_STAGES = [
     {
@@ -603,22 +606,34 @@ class WebApp:
                 })
         return {"suites": suites, "reports": reports}
 
-    # 闯关路线与代码练习
+    # 项目搭建路线与代码练习
     def api_course(self) -> Dict[str, Any]:
         from . import __version__
         from . import course as course_mod
 
         data = course_mod.load_course_summary()
-        data["project"] = {"name": "lank", "version": str(__version__), "root": str(REPO_ROOT)}
+        data["lank"] = {"name": "lank", "version": str(__version__), "root": str(REPO_ROOT)}
+        data["project"]["lank_version"] = str(__version__)
         return data
 
-    def api_course_level(self, level_id: str) -> Dict[str, Any]:
+    def api_course_step(self, step_id: str) -> Dict[str, Any]:
         from . import course as course_mod
 
         try:
-            return course_mod.get_level_detail(level_id)
+            return course_mod.get_step_detail(step_id)
         except KeyError:
-            raise ApiError(404, f"未找到关卡: {level_id}")
+            raise ApiError(404, f"未找到步骤: {step_id}")
+
+    # 兼容旧命名
+    api_course_level = api_course_step
+
+    def api_course_scaffold(self, path: str) -> Dict[str, Any]:
+        from . import course as course_mod
+
+        try:
+            return course_mod.get_scaffold_file(path)
+        except KeyError:
+            raise ApiError(404, f"未找到骨架文件: {path}")
 
     def api_exercise_solution(self, exercise_id: str) -> Dict[str, Any]:
         from . import course as course_mod
@@ -638,10 +653,21 @@ class WebApp:
         code = (body or {}).get("code")
         if not isinstance(code, str):
             raise ApiError(400, "code 必须是字符串")
+        files = (body or {}).get("files")
         try:
-            return course_mod.run_exercise(ex_id, code)
+            return course_mod.run_exercise(ex_id, code, files=files)
         except KeyError:
             raise ApiError(404, f"未找到代码练习: {ex_id}")
+        except ValueError as e:
+            raise ApiError(400, str(e))
+
+    def api_export_project(self, files: Any) -> bytes:
+        from . import course as course_mod
+
+        try:
+            return course_mod.export_project(files)
+        except ValueError as e:
+            raise ApiError(400, str(e))
 
     # 路由
     def api_get(self, path: str, query: Dict[str, List[str]]) -> Any:
@@ -698,9 +724,15 @@ class WebApp:
             return self.api_eval()
         if path == "/api/course":
             return self.api_course()
+        if path.startswith("/api/course/steps/"):
+            step_id = unquote(path[len("/api/course/steps/"):]).strip("/")
+            return self.api_course_step(step_id)
         if path.startswith("/api/course/levels/"):
-            level_id = unquote(path[len("/api/course/levels/"):]).strip("/")
-            return self.api_course_level(level_id)
+            # 兼容旧路径
+            step_id = unquote(path[len("/api/course/levels/"):]).strip("/")
+            return self.api_course_step(step_id)
+        if path == "/api/course/scaffold":
+            return self.api_course_scaffold(first("path"))
         if path.startswith("/api/exercises/") and path.endswith("/solution"):
             ex_id = unquote(path[len("/api/exercises/"):-len("/solution")]).strip("/")
             return self.api_exercise_solution(ex_id)
@@ -791,6 +823,19 @@ class WebHandler(BaseHTTPRequestHandler):
         if not isinstance(body, dict):
             self._json(400, {"error": "请求体必须是 JSON 对象"})
             return
+        if path == "/api/project/export":
+            try:
+                blob = self.app.api_export_project(body.get("files"))
+            except ApiError as e:
+                self._json(e.status, {"error": str(e)})
+            except Exception as e:  # noqa: BLE001
+                logger.exception("web 导出项目异常")
+                self._json(500, {"error": f"服务器内部错误: {e}"})
+            else:
+                self._send(200, blob, "application/zip", {
+                    "Content-Disposition": 'attachment; filename="mini-lank.zip"',
+                })
+            return
         try:
             status, data = self.app.api_post(path, body)
             self._json(status, data)
@@ -852,7 +897,7 @@ WEB_USAGE = """用法: lank web [--host 127.0.0.1] [--port 8765] [--no-open]
   --port PORT   监听端口（默认 8765；0 表示由系统分配）
   --no-open     启动后不自动打开浏览器
 
-网页内容：学习总览 / 概念卡 / 八股自测 / 任务轨迹（回放+发起实验任务）/ 记忆解释 / 评测报告 / 求职指南
+网页内容：从零搭建 mini-lank（项目搭建路线）/ 概念卡 / 八股自测 / 任务轨迹（回放+发起实验任务）/ 记忆解释 / 评测报告 / 求职指南
 数据来源：仓库 content/、~/.lank/runs/、~/.lank/evals/、/api/code 只读仓库源码
 隔离说明：网页发起的任务在 ~/.lank/web_workspaces/<run_id>/ 运行，不改用户工作目录
 """

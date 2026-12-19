@@ -1138,7 +1138,7 @@ textarea { width: 100%; resize: vertical; line-height: 1.8; font-family: var(--s
 
 
 /* ============================================================
- * 闯关学习路线（地图 / 关卡 / 可视化 / 代码实战）
+ * 项目搭建路线（项目蓝图 / 步骤 / 可视化 / 代码补全）
  * ============================================================ */
 
 /* ---------- Markdown 表格 ---------- */
@@ -1148,7 +1148,7 @@ textarea { width: 100%; resize: vertical; line-height: 1.8; font-family: var(--s
 .md-table th { background: var(--bg-warm); color: var(--ink); font-weight: 700; white-space: nowrap; }
 .md-table tr:nth-child(even) td { background: #fcfbfa; }
 
-/* ---------- 闯关地图 ---------- */
+/* ---------- 搭建路线首页 ---------- */
 .quest-hero {
   position: relative;
   text-align: center;
@@ -1304,7 +1304,7 @@ textarea { width: 100%; resize: vertical; line-height: 1.8; font-family: var(--s
 .path-tags { margin-top: 5px; }
 .path-tags .pill { font-size: 10.5px; padding: 1px 8px; }
 
-/* ---------- 关卡详情 ---------- */
+/* ---------- 步骤详情 ---------- */
 .clear-banner {
   display: flex;
   align-items: center;
@@ -1707,7 +1707,7 @@ textarea { width: 100%; resize: vertical; line-height: 1.8; font-family: var(--s
   overflow-x: auto;
 }
 
-/* ---------- 闯关页响应式 ---------- */
+/* ---------- 搭建路线响应式 ---------- */
 @media (max-width: 980px) {
   .quest-hero { padding: 16px 4px 14px; }
   .quest-hero h1 { font-size: 32px; }
@@ -1726,4 +1726,113 @@ textarea { width: 100%; resize: vertical; line-height: 1.8; font-family: var(--s
   .path-step { padding: 14px; gap: 10px; }
   .path-title { font-size: 16px; }
   .source-list a { flex-direction: column; gap: 2px; }
+}
+
+/* ---------- 从零搭建 mini-lank：项目蓝图与步骤页 ---------- */
+.path-file {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 1px 8px;
+  border: 1px solid var(--border-soft);
+  background: #ffffff;
+  color: var(--text-secondary);
+  border-radius: 3px;
+  line-height: 1.7;
+}
+.path-file.readonly { border-style: dashed; color: var(--text-muted); background: transparent; font-family: var(--sans); }
+.path-level.current .path-step { border-color: var(--seal); box-shadow: 0 0 0 3px rgba(158, 43, 37, 0.08); }
+.path-level.current::after { border-color: var(--seal); background: var(--seal); }
+.path-step.locked .path-file { opacity: 0.7; }
+
+.blueprint-card {
+  max-width: 980px;
+  margin: 0 auto 34px;
+  border: 1px solid var(--border-soft);
+  background: #ffffff;
+  border-radius: 10px;
+  padding: 22px 24px 18px;
+  box-shadow: 0 6px 24px rgba(26, 21, 16, 0.045);
+}
+.blueprint-head { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 16px; }
+.blueprint-kicker { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.14em; color: var(--text-muted); margin-bottom: 4px; }
+.blueprint-head h2 { margin: 0 0 6px; font-size: 24px; font-weight: 700; color: var(--ink); letter-spacing: 0.01em; }
+.blueprint-head h2 .blueprint-root { color: var(--text-muted); font-weight: 400; margin-left: 2px; }
+.blueprint-head p { margin: 0; max-width: 560px; font-size: 13px; line-height: 1.85; color: var(--text-secondary); }
+.blueprint-legend { display: flex; flex-direction: column; gap: 5px; font-size: 11.5px; color: var(--text-soft); font-family: var(--sans); align-self: flex-end; }
+.blueprint-legend .lg { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+.blueprint-legend .lg i { width: 9px; height: 9px; border-radius: 2px; border: 1px solid var(--border-color); background: #ffffff; display: inline-block; }
+.blueprint-legend .lg.provided i { border-style: dashed; background: var(--bg-secondary); }
+.blueprint-legend .lg.done i { background: var(--ok-bg); border-color: var(--ok-border); }
+.blueprint-legend .lg.current i { background: var(--seal); border-color: var(--seal); }
+.blueprint-legend .lg.todo i { background: #ffffff; border-color: var(--border-soft); }
+
+.tree { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; }
+.tree-group { border: 1px solid var(--border-faint); background: var(--bg-warm); padding: 10px 12px 8px; border-radius: 6px; }
+.tree-dir { font-family: var(--mono); font-size: 11px; color: var(--text-soft); letter-spacing: 0.03em; margin-bottom: 6px; }
+.tree-files { display: flex; flex-direction: column; gap: 4px; }
+.tree-file {
+  display: grid;
+  grid-template-columns: 22px 122px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--sans);
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.tree-file:hover { background: #ffffff; border-color: var(--border-soft); }
+.tree-mark {
+  width: 20px; height: 20px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-family: var(--mono); font-size: 10.5px; font-weight: 600;
+  border-radius: 3px; border: 1px solid var(--border-soft); background: #ffffff; color: var(--text-soft);
+  flex: 0 0 auto;
+}
+.tree-name { font-family: var(--mono); font-size: 11.5px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tree-role { color: var(--text-soft); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tree-badge { font-family: var(--sans); font-size: 10px; padding: 0 6px; border-radius: 9999px; border: 1px solid var(--border-soft); color: var(--text-soft); white-space: nowrap; }
+.tree-file.provided .tree-name { color: var(--text-secondary); }
+.tree-file.provided .tree-mark { border-style: dashed; color: var(--text-muted); }
+.tree-file.provided .tree-badge { border-style: dashed; }
+.tree-file.done .tree-mark { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok); }
+.tree-file.done .tree-badge { color: var(--ok); border-color: var(--ok-border); background: var(--ok-bg); }
+.tree-file.current { background: rgba(158, 43, 37, 0.06); border-color: rgba(158, 43, 37, 0.35); }
+.tree-file.current .tree-mark { background: var(--seal); border-color: var(--seal); color: #faf8f5; }
+.tree-file.current .tree-badge { color: var(--seal); border-color: rgba(158, 43, 37, 0.35); }
+.tree-file.open .tree-mark { border-color: var(--ink); color: var(--ink); }
+.tree-file.todo { opacity: 0.72; }
+.tree-file.todo .tree-mark { color: var(--text-muted); }
+.blueprint-tip { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border-soft); font-size: 12px; color: var(--text-soft); line-height: 1.8; }
+.blueprint-tip code { font-family: var(--mono); font-size: 11.5px; background: var(--bg-secondary); padding: 1px 5px; border-radius: 3px; color: var(--ink); }
+.blueprint-foot { max-width: 860px; margin: 34px auto 0; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+
+.step-output { margin-bottom: 18px; padding: 14px 16px; border: 1px solid var(--border-faint); background: var(--bg-warm); }
+.step-output-label { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.08em; color: var(--text-soft); margin-bottom: 8px; }
+.step-output .goal-list { margin: 0; }
+.read-files { margin-top: 12px; border-top: 1px dashed var(--border-soft); padding-top: 10px; }
+.read-files summary { cursor: pointer; font-family: var(--sans); font-size: 12.5px; color: var(--ink); font-weight: 500; }
+.read-file { margin-top: 12px; }
+.read-file-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
+.read-file-head code { font-family: var(--mono); font-size: 11.5px; color: var(--ink); background: #ffffff; border: 1px solid var(--border-faint); padding: 2px 7px; border-radius: 3px; }
+.read-file .code-ref { max-height: 320px; overflow: auto; }
+
+.quiz-fold { margin: 16px 0 4px; border: 1px solid var(--border-faint); background: var(--bg-warm); padding: 12px 14px; border-radius: 6px; }
+.quiz-fold > summary { cursor: pointer; font-family: var(--sans); font-size: 13px; font-weight: 500; color: var(--ink); line-height: 1.6; }
+.quiz-fold[open] > summary { margin-bottom: 10px; }
+.quiz-fold .q-list { margin-top: 10px; }
+
+@media (max-width: 980px) {
+  .blueprint-card { padding: 16px; }
+  .tree { grid-template-columns: 1fr; }
+  .tree-file { grid-template-columns: 22px 108px minmax(0, 1fr) auto; }
+  .blueprint-legend { flex-direction: row; flex-wrap: wrap; align-self: flex-start; }
+  .tree-role { display: none; }
 }

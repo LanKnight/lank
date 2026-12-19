@@ -4007,64 +4007,106 @@ class TestResilienceAndIdempotency(unittest.TestCase):
 
 
 class TestCourse(unittest.TestCase):
-    """闯关学习路线：课程数据完整性、关卡详情、代码练习执行器"""
+    """从零搭建 mini-lank：课程数据完整性、步骤详情、项目态练习执行器与导出"""
 
     def test_curriculum_integrity_and_quiz_coverage(self):
         from lank import course as c
         data = c.load_curriculum()
         summary = c.load_course_summary()
-        self.assertEqual(summary["stats"]["levels"], 14)
-        self.assertEqual(summary["stats"]["chapters"], 6)
-        self.assertEqual(summary["stats"]["exercises"], 9)
-        self.assertEqual(summary["stats"]["total_xp"], sum(l["xp"] for l in summary["levels"]))
+        self.assertEqual(summary["stats"]["steps"], 15)
+        self.assertEqual(summary["stats"]["stages"], 5)
+        self.assertEqual(summary["stats"]["code_steps"], 14)
+        self.assertEqual(summary["stats"]["modules"], 14)
         self.assertEqual(summary["stats"]["questions"], 59)
-        self.assertEqual(len(summary["ranks"]), 5)
-        self.assertEqual([ch["no"] for ch in data["chapters"]],
-                         ["第一章", "第二章", "第三章", "第四章", "第五章", "终章"])
+        self.assertEqual(summary["stats"]["tests"], 80)
+        self.assertNotIn("ranks", summary)
+        self.assertNotIn("total_xp", summary["stats"])
+        self.assertEqual([st["no"] for st in data["stages"]],
+                         ["第一阶段", "第二阶段", "第三阶段", "第四阶段", "第五阶段"])
         used = []
-        for i, lv in enumerate(data["levels"], 1):
-            self.assertEqual(lv["order"], i)
-            self.assertTrue(lv["lesson_markdown"].strip())
-            self.assertIn(lv["diagram"], c.DIAGRAM_TYPES)
-            self.assertTrue(lv["quiz_ids"])
-            used.extend(lv["quiz_ids"])
-            if lv["exercise"]:
-                ex = data["_exercises"][lv["exercise"]]
-                self.assertTrue(ex["solution"].strip())
+        for i, st in enumerate(data["steps"], 1):
+            self.assertEqual(st["order"], i)
+            self.assertTrue(st["lesson_markdown"].strip())
+            self.assertIn(st["diagram"], c.DIAGRAM_TYPES)
+            for extra in st.get("extra_diagrams") or []:
+                self.assertIn(extra, c.DIAGRAM_TYPES)
+            self.assertTrue(st["quiz_ids"])
+            used.extend(st["quiz_ids"])
+            if st.get("exercise"):
+                ex = data["_exercises"][st["exercise"]]
+                self.assertEqual(ex["target_file"], st["file"])
+                for field in ("solution", "starter_code", "prompt"):
+                    self.assertTrue(ex[field].strip(), (st["id"], field))
                 self.assertTrue(ex["tests"])
-                self.assertTrue(ex["starter_code"].strip())
-                self.assertTrue(ex["prompt"].strip())
+                self.assertNotIn("NotImplementedError", ex["solution"])
+                self.assertIn("NotImplementedError", ex["starter_code"])
         bank = c.load_quiz_bank()
         self.assertEqual(set(used), set(bank.keys()))
-        self.assertEqual(len(set(used)), 59)
-        chapter_levels = [lid for ch in summary["chapters"] for lid in ch["level_ids"]]
-        self.assertEqual(chapter_levels, [lv["id"] for lv in summary["levels"]])
+        self.assertEqual(len(used), 59)
+        stage_steps = [sid for st in summary["stages"] for sid in st["step_ids"]]
+        self.assertEqual(stage_steps, [s["id"] for s in summary["steps"]])
+        # 项目蓝图：骨架文件存在、目标文件全部登记且唯一
+        scaffold = c.load_project_scaffold()
+        files = summary["project"]["files"]
+        provided = [f for f in files if f["provided"]]
+        targets = [f for f in files if not f["provided"]]
+        self.assertEqual(len(provided), 7)
+        self.assertEqual(len(targets), 14)
+        for f in provided:
+            self.assertTrue(f["exists"])
+            self.assertIn(f["path"], scaffold)
+        target_paths = {ex["target_file"] for ex in data["_exercises"].values()}
+        self.assertEqual({f["path"] for f in targets}, target_paths)
+        for p in target_paths:
+            self.assertNotIn(p, scaffold)
 
-    def test_level_detail_and_solution_endpoints(self):
+    def test_step_detail_scaffold_and_solution_endpoints(self):
         from lank.web_server import WebApp, ApiError
         app = WebApp()
-        lv = app.api_course_level("04-tool-calling")
-        self.assertEqual(lv["exercise"]["id"], "ex-validate-args")
-        self.assertNotIn("solution", lv["exercise"])
-        self.assertNotIn("tests", lv["exercise"])
-        self.assertTrue(lv["exercise"]["test_names"])
-        self.assertEqual(lv["concept"]["slug"], "tool-calling")
-        self.assertTrue(lv["concept"]["title"])
-        self.assertTrue(lv["interview_tip"])
-        self.assertTrue(lv["lank_refs"])
-        self.assertTrue(lv["sources"])
-        self.assertTrue(lv["quiz"][0]["groupTitle"])
-        self.assertTrue(lv["quiz"][0]["answer"])
-        self.assertEqual(lv["prev_id"], "03-plan-act-review")
-        self.assertEqual(lv["next_id"], "05-context-engineering")
-        sol = app.api_exercise_solution("ex-trim-history")
-        self.assertIn("def trim_history", sol["solution"])
-        with self.assertRaises(ApiError) as ctx:
-            app.api_course_level("missing")
-        self.assertEqual(ctx.exception.status, 404)
-        with self.assertRaises(ApiError) as ctx:
-            app.api_exercise_solution("missing")
-        self.assertEqual(ctx.exception.status, 404)
+        summary = app.api_course()
+        self.assertEqual(summary["stats"]["steps"], 15)
+        self.assertEqual(summary["lank"]["name"], "lank")
+        self.assertTrue(summary["project"]["files"])
+
+        st = app.api_course_step("s04-tools")
+        self.assertEqual(st["order"], 4)
+        self.assertEqual(st["file"], "minilank/tools/__init__.py")
+        self.assertEqual(st["exercise"]["id"], "ex-tool-registry")
+        self.assertEqual(st["exercise"]["target_file"], "minilank/tools/__init__.py")
+        self.assertEqual(st["exercise"]["module"], "minilank.tools")
+        self.assertNotIn("solution", st["exercise"])
+        self.assertNotIn("tests", st["exercise"])
+        self.assertTrue(st["exercise"]["test_names"])
+        self.assertEqual(st["concept"]["slug"], "tool-calling")
+        self.assertTrue(st["interview_tip"])
+        self.assertTrue(st["lank_refs"])
+        self.assertTrue(st["sources"])
+        self.assertTrue(st["quiz"][0]["groupTitle"])
+        self.assertTrue(st["quiz"][0]["answer"])
+        self.assertEqual(st["read_files"][0]["path"], "minilank/tools/errors.py")
+        self.assertIn("class ToolError", st["read_files"][0]["content"])
+        self.assertEqual(st["prev_id"], "s03-context")
+        self.assertEqual(st["next_id"], "s05-builtin")
+
+        wrap = app.api_course_step("s15-wrapup")
+        self.assertFalse(wrap["is_code"])
+        self.assertIsNone(wrap["exercise"])
+        self.assertEqual(wrap["diagram"], "framework-map")
+        self.assertEqual(wrap["extra_diagrams"], ["protocol-map"])
+        self.assertEqual(len(wrap["quiz"]), 10)
+
+        # 旧路径兼容
+        self.assertEqual(app.api_course_level("s01-skeleton")["id"], "s01-skeleton")
+
+        scaffold = app.api_course_scaffold("minilank/llm.py")
+        self.assertIn("class MockLLM", scaffold["content"])
+        sol = app.api_exercise_solution("ex-trace")
+        self.assertIn("class TraceRecorder", sol["solution"])
+        for fn, arg in ((app.api_course_step, "missing"), (app.api_exercise_solution, "missing"),
+                        (app.api_course_scaffold, "minilank/cli.py"), (app.api_course_scaffold, "../secret")):
+            with self.assertRaises(ApiError) as ctx:
+                fn(arg)
+            self.assertEqual(ctx.exception.status, 404)
 
     def test_exercise_runner(self):
         from lank import course as c
@@ -4073,23 +4115,53 @@ class TestCourse(unittest.TestCase):
             res = c.run_exercise(eid, ex["solution"])
             self.assertTrue(res["passed"], eid + ": " + str([r for r in res["results"] if not r["ok"]]))
             self.assertEqual(len(res["results"]), res["expected_tests"])
-        wrong = c.run_exercise("ex-react-loop", "def run_agent(think, act, max_steps=5):" + chr(10) + "    return {}")
+            self.assertGreater(res["expected_tests"], 0)
+        wrong = c.run_exercise("ex-config", "def load_config(overrides=None, env=None):" + chr(10) + "    return {}")
         self.assertFalse(wrong["passed"])
         self.assertTrue(any(not r["ok"] for r in wrong["results"]))
-        syntax = c.run_exercise("ex-react-loop", "def broken(:")
+        syntax = c.run_exercise("ex-config", "def broken(:")
         self.assertFalse(syntax["passed"])
         self.assertIn("代码运行失败", syntax["error"])
-        policy = c.run_exercise("ex-react-loop", "import subprocess" + chr(10) + exs["ex-react-loop"]["starter_code"])
+        policy = c.run_exercise("ex-config", "import subprocess" + chr(10) + exs["ex-config"]["starter_code"])
         self.assertFalse(policy["passed"])
         self.assertIn("不允许", policy["error"])
-        empty = c.run_exercise("ex-react-loop", "  ")
+        empty = c.run_exercise("ex-config", "  ")
         self.assertFalse(empty["passed"])
         self.assertIn("不能为空", empty["error"])
-        timeout = c.run_exercise("ex-react-loop", "while True:" + chr(10) + "    pass" + chr(10), timeout=0.7)
+        timeout = c.run_exercise("ex-config", "while True:" + chr(10) + "    pass" + chr(10), timeout=0.7)
         self.assertFalse(timeout["passed"])
         self.assertIn("超时", timeout["error"])
         with self.assertRaises(KeyError):
             c.run_exercise("no-such-exercise", "x = 1")
+        # 用户草稿覆盖：把依赖模块换成坏代码，依赖它的练习应当失败
+        broken = c.run_exercise("ex-builtin-tools", exs["ex-builtin-tools"]["solution"],
+                                files={"minilank/tools/__init__.py": "raise RuntimeError('broken registry')" + chr(10)})
+        self.assertFalse(broken["passed"])
+        self.assertIn("代码运行失败", broken["error"])
+        # 非法草稿路径被拒绝
+        bad = c.run_exercise("ex-config", exs["ex-config"]["solution"], files={"../evil.py": "x = 1"})
+        self.assertFalse(bad["passed"])
+        self.assertIn("未知项目文件", bad["error"])
+
+    def test_export_project(self):
+        import io
+        import zipfile
+        from lank import course as c
+        exs = c.load_exercises()
+        blob = c.export_project({"minilank/config.py": "# my config" + chr(10) + exs["ex-config"]["solution"]})
+        zf = zipfile.ZipFile(io.BytesIO(blob))
+        names = set(zf.namelist())
+        self.assertIn("mini-lank/run.py", names)
+        self.assertIn("mini-lank/PROGRESS.md", names)
+        self.assertIn("mini-lank/minilank/agent/loop.py", names)
+        for ex in exs.values():
+            self.assertIn("mini-lank/" + ex["target_file"], names)
+        progress = zf.read("mini-lank/PROGRESS.md").decode("utf-8")
+        self.assertIn("| `minilank/config.py` | 你的实现 |", progress)
+        self.assertIn("| `minilank/kb.py` | 参考实现补齐 |", progress)
+        self.assertIn("run.py --demo", progress)
+        with self.assertRaises(ValueError):
+            c.export_project({"evil.py": "x"})
 
 
 class TestWeb(unittest.TestCase):
@@ -4152,36 +4224,45 @@ class TestWeb(unittest.TestCase):
     def test_web_course_endpoints(self):
         status, data = self._get_json("/api/course")
         self.assertEqual(status, 200)
-        self.assertEqual(data["stats"]["levels"], 14)
-        self.assertEqual(len(data["chapters"]), 6)
-        self.assertIn("project", data)
+        self.assertEqual(data["stats"]["steps"], 15)
+        self.assertEqual(data["stats"]["code_steps"], 14)
+        self.assertEqual(len(data["stages"]), 5)
+        self.assertEqual(len(data["project"]["files"]), 21)
+        self.assertIn("lank", data)
 
-        status, lv = self._get_json("/api/course/levels/01-what-is-agent")
+        status, st = self._get_json("/api/course/steps/s01-skeleton")
         self.assertEqual(status, 200)
-        self.assertEqual([q["id"] for q in lv["quiz"]], ["qf-001", "qf-002", "qf-005"])
-        self.assertIsNone(lv["exercise"])
-        self.assertTrue(lv["lesson_markdown"])
-        self.assertEqual(lv["diagram"], "workflow-vs-agent")
-        self.assertEqual(lv["next_id"], "02-react-loop")
+        self.assertEqual(st["exercise"]["id"], "ex-config")
+        self.assertEqual([q["id"] for q in st["quiz"]], ["qf-001", "qf-002", "qf-005"])
+        self.assertTrue(st["lesson_markdown"])
+        self.assertEqual(st["diagram"], "project-skeleton")
+        self.assertEqual(st["next_id"], "s02-decision")
 
-        status, boss = self._get_json("/api/course/levels/14-boss")
-        self.assertEqual(boss["exercise"]["id"], "ex-boss-runtime")
-        self.assertNotIn("solution", boss["exercise"])
-        self.assertNotIn("tests", boss["exercise"])
+        status, wrap = self._get_json("/api/course/steps/s15-wrapup")
+        self.assertIsNone(wrap["exercise"])
+        self.assertEqual(wrap["extra_diagrams"], ["protocol-map"])
 
-        code, _err = self._request_error("/api/course/levels/not-a-level")
+        status, sc = self._get_json("/api/course/scaffold?path=minilank/prompts.py")
+        self.assertIn("build_system_prompt", sc["content"])
+        code, _err = self._request_error("/api/course/scaffold?path=minilank/cli.py")
         self.assertEqual(code, 404)
 
-        status, sol = self._get_json("/api/exercises/ex-chunk-text/solution")
-        self.assertIn("def chunk_text", sol["solution"])
+        code, _err = self._request_error("/api/course/steps/not-a-step")
+        self.assertEqual(code, 404)
+        status, old = self._get_json("/api/course/levels/s02-decision")
+        self.assertEqual(old["id"], "s02-decision")
+
+        status, sol = self._get_json("/api/exercises/ex-rag-retrieve/solution")
+        self.assertIn("def retrieve", sol["solution"])
 
         from urllib.request import Request, urlopen
         from lank import course as course_mod
-        code_solution = course_mod.load_exercises()["ex-chunk-text"]["solution"]
-        body = json.dumps({"exercise_id": "ex-chunk-text", "code": code_solution}).encode("utf-8")
+        code_solution = course_mod.load_exercises()["ex-rag-retrieve"]["solution"]
+        body = json.dumps({"exercise_id": "ex-rag-retrieve", "code": code_solution,
+                           "files": {"minilank/memory.py": "def rank_memories(*a, **k):" + chr(10) + "    return []" + chr(10)}}).encode("utf-8")
         req = Request(self.base + "/api/code/run", data=body, method="POST",
                       headers={"Content-Type": "application/json"})
-        with urlopen(req, timeout=15) as resp:
+        with urlopen(req, timeout=20) as resp:
             res = json.loads(resp.read().decode("utf-8"))
         self.assertTrue(res["passed"], res)
         self.assertEqual(len(res["results"]), res["expected_tests"])
@@ -4193,7 +4274,30 @@ class TestWeb(unittest.TestCase):
                                          body={"exercise_id": "nope", "code": "x = 1"})
         self.assertEqual(code, 404)
         code, _err = self._request_error("/api/code/run", method="POST",
-                                         body={"exercise_id": "ex-chunk-text", "code": None})
+                                         body={"exercise_id": "ex-config", "code": None})
+        self.assertEqual(code, 400)
+        req = Request(self.base + "/api/code/run", data=json.dumps({
+            "exercise_id": "ex-config", "code": "x = 1", "files": {"../x.py": "y"}}).encode("utf-8"),
+            method="POST", headers={"Content-Type": "application/json"})
+        with urlopen(req, timeout=20) as resp:
+            bad_res = json.loads(resp.read().decode("utf-8"))
+        self.assertFalse(bad_res["passed"])
+        self.assertIn("未知项目文件", bad_res["error"])
+
+        export_body = json.dumps({"files": {"minilank/config.py": code_solution}}).encode("utf-8")
+        req = Request(self.base + "/api/project/export", data=export_body, method="POST",
+                      headers={"Content-Type": "application/json"})
+        with urlopen(req, timeout=20) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("application/zip", resp.headers.get("Content-Type", ""))
+            blob = resp.read()
+        import io
+        import zipfile
+        names = set(zipfile.ZipFile(io.BytesIO(blob)).namelist())
+        self.assertIn("mini-lank/run.py", names)
+        self.assertIn("mini-lank/minilank/cli.py", names)
+        code, _err = self._request_error("/api/project/export", method="POST",
+                                         body={"files": {"evil.py": "x"}})
         self.assertEqual(code, 400)
 
     def test_web_content_and_static(self):

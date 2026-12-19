@@ -102,25 +102,29 @@ content/
 - `qapi-*`：API 工程与模型接入（05-rag-api）
 - `qfw-*`：框架对比与选型（06-career-interview）
 
-当前内容：11 张概念卡 / 1 份求职指南 / 6 个题库分组 / 59 道题 / 闯关路线 6 章 14 关（9 个代码实战）。
+当前内容：11 张概念卡 / 1 份求职指南 / 6 个题库分组 / 59 道题 / 项目搭建路线 5 阶段 15 步（14 个代码模块 / 80 条隐藏断言 / 7 个骨架文件 / 16 个结构可视化）。
 
-## 闯关路线数据契约（course/）
+## 项目搭建路线数据契约（course/）
 
-- `curriculum.json`：`{version, title, subtitle, intro, ranks[], chapters[], levels[]}`
-  - `chapters[]`：`{id, no, title, subtitle, desc}`（6 章：5 章知识 + 终章 Boss）
-  - `levels[]`：`{id, chapter, order, title, subtitle, xp, duration, goals[], lesson, diagram, concept, quiz_ids[], exercise, lank_refs[], sources[], interview_tip}`
-    - `diagram`：对应 `web/diagrams.js` 的可视化类型（如 `react-loop` / `state-machine` / `rag-pipeline` / `system-blueprint`）
-    - `quiz_ids`：引用题库题号；14 关（含 Boss 综合抽题）覆盖全部 59 道题，Boss 复用 5 道跨章高频题
-    - `exercise`：引用 `exercises.json` 的练习 id；`concept` 可为 `null`（Boss）
-- `exercises.json`：`{exercise_id: {id, title, language, prompt, starter_code, tests[], hints[], solution}}`
-  - `tests[]`：`{name, code}`（Python 断言片段，由 `lank/course.py` 的隐藏测试驱动逐条执行，全部通过才算过关）
-- `lessons/*.md`：单关讲义（Markdown，支持标题/列表/引用/表格/代码块/行内代码与加粗）
-- 通关逻辑（前端）：每关需「全部八股标记我会了 + 代码隐藏测试全部通过」才可点「完成本关」；完成后解锁下一关并按 `xp` 累加段位；进度保存在本机 `localStorage`（`lank.course.progress.v1`），八股进度与 `lank.quiz.progress.v1` 互通。
-- 新增/调整关卡时用 `lank/course.py` 的 `load_curriculum()` 校验引用完整性（题库/练习/概念卡/讲义/图类型）。
+- `curriculum.json`：`{version, title, subtitle, intro, project, stages[], steps[]}`
+  - `project`：`{name, package, root, desc, tree[]}`；`tree[]` 条目 `{path, role, step|null}`，`step=null` 表示骨架提供文件（必须存在于 `project/` 下），否则指向补全它的步骤
+  - `stages[]`：`{id, no, title, subtitle, desc}`（5 个阶段：先立骨架 / 上下文与工具 / 记忆与知识 / 可靠性与可观测 / 装上大脑，交付项目）
+  - `steps[]`：`{id, stage, order, title, subtitle, goal, file, file_action, outputs[], duration, diagram, extra_diagrams?[], concept, quiz_ids[], exercise, read_files?[], lank_refs[], sources[], interview_tip, lesson}`
+    - `file`：本步要补全的项目文件路径（收尾步骤为 `null`）；有 `exercise` 时必须与练习的 `target_file` 一致
+    - `diagram` / `extra_diagrams`：对应 `web/diagrams.js` 的 16 种可视化类型
+    - `quiz_ids`：只作为该步「面试怎么问」的参考题（不影响完成条件）；15 步恰好覆盖全部 59 道题且互不重复
+- `exercises.json`：`{exercise_id: {id, title, target_file, language, prompt, starter_code, tests[], hints[], solution}}`
+  - `target_file`：目标模块在项目里的相对路径（如 `minilank/agent/loop.py`）；`starter_code` / `solution` 都是完整文件内容
+  - `tests[]`：`{name, code}`（Python 断言片段；`solution` 变量即被导入的目标模块，测试也可以 `from minilank.tools import ToolRegistry` 使用项目里的其他模块）
+- `project/`：mini-lank 项目骨架（`run.py`、`README.md`、`minilank/__init__.py`、`minilank/llm.py`、`minilank/prompts.py`、`minilank/tools/errors.py`、`minilank/agent/__init__.py`）；不得包含任何 `target_file`
+- `lessons/*.md`：每步施工讲义（Markdown，支持标题/列表/引用/表格/代码块/行内代码与加粗）
+- 项目态测试（`lank/course.py`）：`run_exercise(id, code, files)` 组装「骨架 + 各练习参考实现 + 用户草稿 `files`（只允许目标文件路径）+ 本次 `code`」，子进程导入目标模块执行隐藏测试；`export_project(files)` 导出 `mini-lank.zip` 并附 `PROGRESS.md`
+- 完成逻辑（前端）：代码步骤需隐藏测试全部通过，收尾步骤读完即可；点「完成这一步」解锁下一步。进度与草稿存本机 `localStorage`（`lank.course.progress.v2`、`lank.course.drafts.v2`），八股进度与 `lank.quiz.progress.v1` 互通。
+- 新增/调整步骤时用 `lank/course.py` 的 `load_curriculum()` 校验引用完整性（阶段/题库/练习/目标文件/骨架文件/概念卡/讲义/图类型）。
 
 ## 使用约定（给未来网页）
 
 - 所有内容 UTF-8；JSON 可用 `json.load` 直接读取，不依赖第三方库。
-- 网页加载：闯关路线读 `course/curriculum.json` 与 `lessons/*.md`；概念卡按 `slug` 索引；题库按 `concept` 或 `tags` 过滤；题干解析后可展示 `answer` / `key_points`，并跳转 `code_refs`；求职指南在 `career/interview-guide.md`。
+- 网页加载：搭建路线读 `course/curriculum.json`、`course/project/`（骨架文件）与 `lessons/*.md`；概念卡按 `slug` 索引；题库按 `concept` 或 `tags` 过滤；题干解析后可展示 `answer` / `key_points`，并跳转 `code_refs`；求职指南在 `career/interview-guide.md`。
 - 进度、错题、掌握度属于用户运行态数据，**不写在本目录**（网页侧用 Prisma / 本地存储保存）。
 - 内容来源均为公开资料的结构化整理（观点与事实以链接原文为准，不整篇搬运）；更新内容时同步维护 `retrieved_at` 与 `sources.json`。
