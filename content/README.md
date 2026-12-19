@@ -21,8 +21,16 @@ content/
 │   ├── evaluation-observability.md
 │   ├── multi-agent-protocols.md
 │   └── frameworks.md
-├── career/             # 求职向材料
+├── career/              # 求职向材料
 │   └── interview-guide.md
+├── course/              # ★ 闯关学习路线（一条龙课程）
+│   ├── curriculum.json  # 6 章 14 关编排（关卡元数据 / 八股题号 / 图类型 / 练习 / 源码对照）
+│   ├── exercises.json   # 9 个代码实战（prompt / starter_code / tests / hints / solution）
+│   └── lessons/         # 14 份关卡讲义（Markdown）
+│       ├── 01-what-is-agent.md
+│       ├── 02-react-loop.md
+│       ├── ...
+│       └── 14-boss.md
 └── quiz/                # 八股题库（JSON，按分组存放）
     ├── 01-foundations.json
     ├── 02-tools-context.json
@@ -94,11 +102,25 @@ content/
 - `qapi-*`：API 工程与模型接入（05-rag-api）
 - `qfw-*`：框架对比与选型（06-career-interview）
 
-当前内容：11 张概念卡 / 1 份求职指南 / 6 个题库分组 / 59 道题（持续扩充中）。
+当前内容：11 张概念卡 / 1 份求职指南 / 6 个题库分组 / 59 道题 / 闯关路线 6 章 14 关（9 个代码实战）。
+
+## 闯关路线数据契约（course/）
+
+- `curriculum.json`：`{version, title, subtitle, intro, ranks[], chapters[], levels[]}`
+  - `chapters[]`：`{id, no, title, subtitle, desc}`（6 章：5 章知识 + 终章 Boss）
+  - `levels[]`：`{id, chapter, order, title, subtitle, xp, duration, goals[], lesson, diagram, concept, quiz_ids[], exercise, lank_refs[], sources[], interview_tip}`
+    - `diagram`：对应 `web/diagrams.js` 的可视化类型（如 `react-loop` / `state-machine` / `rag-pipeline` / `system-blueprint`）
+    - `quiz_ids`：引用题库题号；14 关（含 Boss 综合抽题）覆盖全部 59 道题，Boss 复用 5 道跨章高频题
+    - `exercise`：引用 `exercises.json` 的练习 id；`concept` 可为 `null`（Boss）
+- `exercises.json`：`{exercise_id: {id, title, language, prompt, starter_code, tests[], hints[], solution}}`
+  - `tests[]`：`{name, code}`（Python 断言片段，由 `lank/course.py` 的隐藏测试驱动逐条执行，全部通过才算过关）
+- `lessons/*.md`：单关讲义（Markdown，支持标题/列表/引用/表格/代码块/行内代码与加粗）
+- 通关逻辑（前端）：每关需「全部八股标记我会了 + 代码隐藏测试全部通过」才可点「完成本关」；完成后解锁下一关并按 `xp` 累加段位；进度保存在本机 `localStorage`（`lank.course.progress.v1`），八股进度与 `lank.quiz.progress.v1` 互通。
+- 新增/调整关卡时用 `lank/course.py` 的 `load_curriculum()` 校验引用完整性（题库/练习/概念卡/讲义/图类型）。
 
 ## 使用约定（给未来网页）
 
 - 所有内容 UTF-8；JSON 可用 `json.load` 直接读取，不依赖第三方库。
-- 网页加载：概念卡按 `slug` 索引；题库按 `concept` 或 `tags` 过滤；题干解析后可展示 `answer` / `key_points`，并跳转 `code_refs`；求职指南在 `career/interview-guide.md`。
+- 网页加载：闯关路线读 `course/curriculum.json` 与 `lessons/*.md`；概念卡按 `slug` 索引；题库按 `concept` 或 `tags` 过滤；题干解析后可展示 `answer` / `key_points`，并跳转 `code_refs`；求职指南在 `career/interview-guide.md`。
 - 进度、错题、掌握度属于用户运行态数据，**不写在本目录**（网页侧用 Prisma / 本地存储保存）。
 - 内容来源均为公开资料的结构化整理（观点与事实以链接原文为准，不整篇搬运）；更新内容时同步维护 `retrieved_at` 与 `sources.json`。

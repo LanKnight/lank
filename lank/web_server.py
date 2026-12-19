@@ -22,6 +22,10 @@ API（全部返回 JSON，本地只读为主）：
   POST /api/runs/start          在独立实验目录发起一次任务（后台线程，轮询 /api/runs/<id>）
   GET  /api/memory/explain?q=&top_k=  记忆检索可解释性
   GET  /api/eval/reports        评测集与最近报告（含与上次对比）
+  GET  /api/course              闯关学习路线（章节 / 关卡摘要 / 段位 / 统计）
+  GET  /api/course/levels/<id>  单关详情（讲义 / 可视化 / 八股 / 代码练习 / 参考来源）
+  GET  /api/exercises/<id>/solution  代码练习参考实现（按需查看）
+  POST /api/code/run            运行代码练习（{exercise_id, code}，本地临时目录 + 隐藏测试）
 
 安全/隔离：
   - 默认只监听 127.0.0.1；静态文件与 /api/code 都做真实路径边界校验
@@ -599,6 +603,46 @@ class WebApp:
                 })
         return {"suites": suites, "reports": reports}
 
+    # 闯关路线与代码练习
+    def api_course(self) -> Dict[str, Any]:
+        from . import __version__
+        from . import course as course_mod
+
+        data = course_mod.load_course_summary()
+        data["project"] = {"name": "lank", "version": str(__version__), "root": str(REPO_ROOT)}
+        return data
+
+    def api_course_level(self, level_id: str) -> Dict[str, Any]:
+        from . import course as course_mod
+
+        try:
+            return course_mod.get_level_detail(level_id)
+        except KeyError:
+            raise ApiError(404, f"未找到关卡: {level_id}")
+
+    def api_exercise_solution(self, exercise_id: str) -> Dict[str, Any]:
+        from . import course as course_mod
+
+        try:
+            ex = course_mod.get_exercise(exercise_id)
+        except KeyError:
+            raise ApiError(404, f"未找到代码练习: {exercise_id}")
+        return {"id": exercise_id, "title": ex.get("title", ""), "solution": ex.get("solution", "")}
+
+    def api_run_code(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        from . import course as course_mod
+
+        ex_id = str((body or {}).get("exercise_id") or "").strip()
+        if not ex_id:
+            raise ApiError(400, "缺少 exercise_id")
+        code = (body or {}).get("code")
+        if not isinstance(code, str):
+            raise ApiError(400, "code 必须是字符串")
+        try:
+            return course_mod.run_exercise(ex_id, code)
+        except KeyError:
+            raise ApiError(404, f"未找到代码练习: {ex_id}")
+
     # 路由
     def api_get(self, path: str, query: Dict[str, List[str]]) -> Any:
         def first(name: str, default: str = "") -> str:
@@ -652,11 +696,21 @@ class WebApp:
             return self.api_memory_explain(first("q", ""), top_k)
         if path == "/api/eval/reports":
             return self.api_eval()
+        if path == "/api/course":
+            return self.api_course()
+        if path.startswith("/api/course/levels/"):
+            level_id = unquote(path[len("/api/course/levels/"):]).strip("/")
+            return self.api_course_level(level_id)
+        if path.startswith("/api/exercises/") and path.endswith("/solution"):
+            ex_id = unquote(path[len("/api/exercises/"):-len("/solution")]).strip("/")
+            return self.api_exercise_solution(ex_id)
         raise ApiError(404, f"未知接口: {path}")
 
     def api_post(self, path: str, body: Dict[str, Any]) -> Tuple[int, Any]:
         if path == "/api/runs/start":
             return 202, self.api_start_run(body)
+        if path == "/api/code/run":
+            return 200, self.api_run_code(body)
         raise ApiError(404, f"未知接口: {path}")
 
 

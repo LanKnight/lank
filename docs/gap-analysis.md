@@ -32,7 +32,7 @@ lank 在 **ReAct 主循环（分类→规划→逐步执行→验收审核→迭
 - **P2**：工具级容错元数据、最小 RAG、Subagent、结构化输出与模型回退/路由
 - **不纳入代码范围**：模型训练/RLHF/Agentic RL、VLM 原理等，仅保留学习卡片与八股题库
 
-> **进展（2026-12-18）**：P0、P1、**P2 全部落地**（最小 RAG + 自动评测、模型层 API 工程 + 熔断/限流/配额、工具级容错元数据与幂等结果缓存、Subagent、Skill 式流程 + references 二级加载）；**求职向内容与交互式学习网页已完成**（`lank web`：总览/概念卡/八股自测/任务轨迹/记忆解释/评测报告/求职指南；`content/` 扩到 11 张概念卡 / 59 题 + 求职指南）。离线测试 **131 个（11 skipped）**。下方第 1/2 节矩阵为 **初始盘点快照**，最新状态以第 5 节「进展记录」为准；网页先在 lank 仓库内本地审核体验，后续由用户自行合并到 lankhub（本项目不修改 lankhub）。
+> **进展（2026-12-18）**：P0、P1、**P2 全部落地**；**求职向内容 + 交互式学习网页已完成并按反馈重做为闯关路线**（`lank web` 首页：**6 章 14 关**一条龙 —— 讲义 / 14 个结构可视化 / 59 道八股编入各关 / 9 个代码实战隐藏测试过关 / XP 段位与解锁；资料库与实验室保留概念卡/题库/轨迹/记忆/评测/求职指南）。离线测试 **135 个（11 skipped）**。下方第 1/2 节矩阵为 **初始盘点快照**，最新状态以第 5 节「进展记录」为准；网页先在 lank 仓库内本地审核体验，后续由用户自行合并到 lankhub（本项目不修改 lankhub）。
 
 ## 1. 能力缺口矩阵（功能维度）
 
@@ -337,3 +337,21 @@ lank 在 **ReAct 主循环（分类→规划→逐步执行→验收审核→迭
   - 视图保持不变（总览/概念卡/八股自测/任务轨迹/记忆解释/评测报告/求职指南），仅重写 `web/styles.css`、调整 `web/index.html` 与 `app.js`（顶栏/页脚挂载点、`data-view` 宽度、入场动画、摘要去 Markdown 记号）
 - 技术栈说明：lankhub 为 Next.js 16 + React 19 + TS + Tailwind 4 + lucide-react + Prisma；为保证 `lank web` 零构建离线可运行，本仓库前端仍用原生 HTML/CSS/JS + 标准库服务；新增 `web/README.md` 给出设计变量与合并映射（路由/组件/CSS 变量/Tailwind 类/数据层/任务隔离），便于你审核后自行迁移到 lankhub。
 - 验证：重跑全部离线测试 131 通过（11 skipped）；无头浏览器截图核对总览/概念卡/概念详情/八股自测/任务轨迹详情/记忆解释/求职指南及 600px 窄屏布局。
+
+
+### 2026-12-18：按反馈重做网站内容为「闯关式一条龙学习路线」（风格/配色保留）
+
+- 反馈：风格与配色 OK，但之前只是资料陈列，不是设想的「先整理收集的资料与八股 → 做成一条龙学习路线 → 像游戏一样过关斩将 → 含写代码环节与框架结构可视化」。
+- 课程数据层 `content/course/`：
+  - `curriculum.json`：6 章 14 关（第一章 Agent 骨架 3 关 / 第二章 工具与上下文 2 关 / 第三章 记忆与 RAG 2 关 / 第四章 可靠安全与 API 工程 3 关 / 第五章 评测协议与框架 3 关 / 终章 Boss 1 关），含 XP（共 1160）、时长、目标、可视化类型、概念卡映射、八股题号、代码练习、源码引用、参考资料与面试提示；5 个段位（初入墨境→独当一面）
+  - `lessons/` 14 份讲义：整理成「为什么学 → 核心知识 → 源码对照 → 一句话记住」的连续课程，含表格/代码块
+  - `exercises.json`：9 个 Python 代码实战（ex-react-loop / ex-validate-args / ex-trim-history / ex-score-memory / ex-chunk-text / ex-prepare-resume / ex-safe-path / ex-summarize-trace / ex-boss-runtime），含 prompt、starter_code、隐藏 tests、hints、solution（共 41 条断言测试）
+  - 59 道题全部编入各关；Boss 复用 5 道跨章高频题；测验进度与题库互通
+- 后端 `lank/course.py` + `web_server.py`：
+  - `load_curriculum()` 校验引用（题号/练习/概念卡/讲义/图类型/顺序）；`get_level_detail()` 解析八股题（含 groupTitle/conceptTitle）、公开练习信息（不含 tests/solution）、参考来源与上一关/下一关
+  - `run_exercise()`：临时目录写 solution.py + 测试驱动，`python -E -s -B` 子进程运行（默认 6s 超时、Windows 无窗口），逐条执行隐藏测试捕获 `BaseException` 并输出 JSON；返回结构化通过/失败明细、stdout/stderr、耗时；黑名单拦截文件/网络/进程/动态执行/退出类调用；参考实现单独查看
+  - 新 API：`GET /api/course`、`GET /api/course/levels/<id>`、`GET /api/exercises/<id>/solution`、`POST /api/code/run`
+- 前端（零构建，纸墨风格保留）：`web/diagrams.js` 14 个可视化 builder + 通用步骤高亮/自动播放（SVG 流程图与 HTML 条形/对照表）；`app.js` 首页换成闯关地图（进度条、段位、继续闯关、预览全部关卡、重置、章节进度、节点状态/标签/XP，锁定关提示先过上一关）；关卡页（目标+讲义、结构图、八股试炼、代码编辑器【Tab 缩进、Ctrl+Enter 运行、草稿暂存、隐藏测试名称、提示折叠、参考实现】、测试结果列表、面试提示/概念卡/源码/资料延伸、右侧通关条件卡片与「完成本关」解锁、通关横幅）；Markdown 渲染补表格；learn 页 1200px 加宽与图字号放大
+- 测试：新增 `TestCourse` 3 例 + `TestWeb` 课程与代码运行 HTTP 端点 1 例；总计 **135 tests OK（11 skipped）**
+- 端到端浏览器验证（CDP）：预览模式进入第 2 关 → 标记全部八股 + 运行参考解 4/4 通过 → 完成本关 +80 XP → 解锁下一关 → 地图进度 1/14；14 个可视化图批量渲染检查；第 6 关表格渲染；概念卡/题库等原页面测试无回归
+- 文档同步：`content/README.md` 增加 `course/` 契约与玩法；`web/README.md` 增加 `diagrams.js`、闯关路由/组件、代码练习接口与合并映射；README/todo/learning-roadmap 更新；`lankhub` 仍未改动

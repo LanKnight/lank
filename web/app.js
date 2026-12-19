@@ -212,6 +212,24 @@ function renderMarkdown(md, opts) {
       continue;
     }
 
+    // 表格：| a | b | / | --- | --- |
+    if (trimmed.startsWith('|') && i + 1 < lines.length &&
+        /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1])) {
+      flushPara();
+      const splitRow = (row) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+      const headers = splitRow(trimmed);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        rows.push(splitRow(lines[i]));
+        i++;
+      }
+      const thead = '<thead><tr>' + headers.map((c) => '<th>' + inlineMd(c) + '</th>').join('') + '</tr></thead>';
+      const tbody = '<tbody>' + rows.map((r) => '<tr>' + headers.map((_h, ci) => '<td>' + inlineMd(r[ci] || '') + '</td>').join('') + '</tr>').join('') + '</tbody>';
+      out.push('<div class="md-table-wrap"><table class="md-table">' + thead + tbody + '</table></div>');
+      continue;
+    }
+
     if (/^(-{3,}|\*{3,})$/.test(trimmed)) {
       flushPara();
       out.push('<hr>');
@@ -268,8 +286,45 @@ function saveQuizProgress() {
   try { localStorage.setItem(QUIZ_STORAGE_KEY, JSON.stringify(state.quizProgress)); } catch (_e) { /* 隐私模式忽略 */ }
 }
 
+const COURSE_STORAGE_KEY = 'lank.course.progress.v1';
+const DRAFT_STORAGE_KEY = 'lank.course.drafts.v1';
+
+function loadCourseProgress() {
+  try {
+    const raw = localStorage.getItem(COURSE_STORAGE_KEY);
+    const obj = raw ? JSON.parse(raw) : {};
+    if (!obj || typeof obj !== 'object') return { levels: {}, code: {}, previewAll: false };
+    return {
+      levels: (obj.levels && typeof obj.levels === 'object') ? obj.levels : {},
+      code: (obj.code && typeof obj.code === 'object') ? obj.code : {},
+      previewAll: !!obj.previewAll,
+    };
+  } catch (_e) { return { levels: {}, code: {}, previewAll: false }; }
+}
+function saveCourseProgress() {
+  try { localStorage.setItem(COURSE_STORAGE_KEY, JSON.stringify(state.courseProgress)); } catch (_e) { /* ignore */ }
+}
+function loadCodeDrafts() {
+  try {
+    const obj = JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) || '{}');
+    return (obj && typeof obj === 'object') ? obj : {};
+  } catch (_e) { return {}; }
+}
+function saveCodeDrafts() {
+  try { localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(state.codeDrafts)); } catch (_e) { /* ignore */ }
+}
+function clearCodeDrafts() {
+  try { localStorage.removeItem(DRAFT_STORAGE_KEY); } catch (_e) { /* ignore */ }
+}
+
 const state = {
-  route: { name: 'overview', param: '', query: {} },
+  route: { name: 'learn', param: '', query: {} },
+  course: null,
+  courseProgress: loadCourseProgress(),
+  level: null,
+  codeDrafts: loadCodeDrafts(),
+  codeRun: null,
+  diagramTimer: null,
   overview: null,
   concepts: null,
   conceptsList: null,
@@ -302,12 +357,20 @@ function stopTimers() {
   clearTimeout(state.jobPollTimer);
   state.runPollTimer = null;
   state.jobPollTimer = null;
+  if (state.diagramTimer) {
+    clearInterval(state.diagramTimer);
+    state.diagramTimer = null;
+  }
 }
 
 /* ============ 路由 ============ */
 
 const VIEWS = {
-  overview: viewOverview,
+  learn: viewLearn,
+  overview: (param) => {
+    try { history.replaceState(null, '', '#/learn'); } catch (_e) { /* ignore */ }
+    return viewLearn(param);
+  },
   concepts: viewConcepts,
   quiz: viewQuiz,
   runs: viewRuns,
@@ -317,7 +380,7 @@ const VIEWS = {
 };
 
 function setActiveNav(name) {
-  const target = VIEWS[name] ? name : 'overview';
+  const target = (name === 'overview' || !VIEWS[name]) ? 'learn' : name;
   $$('#nav a').forEach((a) => {
     const active = a.dataset.nav === target;
     a.classList.toggle('active', active);
@@ -327,18 +390,18 @@ function setActiveNav(name) {
 }
 
 function navigate() {
-  const raw = (location.hash || '#/overview').replace(/^#\/?/, '');
+  const raw = (location.hash || '#/learn').replace(/^#\/?/, '');
   const [pathPart, queryPart] = raw.split('?');
   const segs = pathPart.split('/').filter(Boolean).map((s) => {
     try { return decodeURIComponent(s); } catch (_e) { return s; }
   });
   const query = {};
   new URLSearchParams(queryPart || '').forEach((v, k) => { query[k] = v; });
-  const name = segs[0] || 'overview';
+  const name = segs[0] || 'learn';
   const param = segs[1] || '';
   stopTimers();
   state.route = { name, param, query };
-  const viewName = VIEWS[name] ? name : 'overview';
+  const viewName = name === 'overview' ? 'learn' : (VIEWS[name] ? name : 'learn');
   document.body.dataset.view = viewName;
   setActiveNav(name);
   const root = $('#view');
@@ -346,97 +409,609 @@ function navigate() {
   root.innerHTML = '<div class="loading">加载中…</div>';
   window.scrollTo(0, 0);
   root.classList.add('view-enter');
-  const view = VIEWS[name] || VIEWS.overview;
+  const view = VIEWS[name] || VIEWS.learn;
   Promise.resolve(view(param, query)).catch((e) => {
     root.innerHTML = '<div class="error-box"><strong>加载失败：</strong>' + escapeHtml(e && e.message ? e.message : String(e)) + '</div>';
   });
 }
 
-/* ============ 视图：学习总览 ============ */
+/* ============ 视图：闯关路线 ============ */
 
-async function viewOverview() {
-  const root = $('#view');
-  if (!state.overview) state.overview = await api('/api/overview');
-  const ov = state.overview;
-  state.concepts = ov.concepts || [];
+async function viewLearn(param) {
+  await ensureCourse();
+  if (param) return viewLevelPage(param);
+  renderCourseMap();
+}
+
+async function ensureCourse() {
+  if (!state.course) state.course = await api('/api/course');
+  const c = state.course;
+  const st = c.stats || {};
   const foot = $('#footerMeta');
   if (foot) {
-    foot.textContent = ov.stats.concepts + ' 张概念卡 · ' + ov.stats.questions + ' 道自测题 · ' +
-      ov.stats.sources + ' 个参考来源 · ' + ov.stats.suites + ' 个评测集';
+    foot.textContent = st.levels + ' 关 · ' + st.chapters + ' 章 · 共 ' + st.total_xp + ' XP · ' +
+      st.questions + ' 道八股 · ' + st.exercises + ' 个代码实战';
   }
-  const verPill = $('#versionPill');
-  if (verPill) verPill.textContent = 'v' + ov.project.version;
-  const bySlug = {};
-  for (const c of state.concepts) bySlug[c.slug] = c;
+  const pill = $('#versionPill');
+  if (pill && c.project) pill.textContent = 'v' + c.project.version;
+}
 
-  const statCards = [
-    [ov.stats.concepts, '概念卡'],
-    [ov.stats.questions, '八股自测题'],
-    [ov.stats.sources, '参考来源'],
-    [ov.stats.runs, '历史任务'],
-    [ov.stats.suites, '评测集'],
-  ].map(([num, lbl]) => `<div class="stat-card"><div class="num">${escapeHtml(num)}</div><div class="lbl">${escapeHtml(lbl)}</div></div>`).join('');
+function levelCompleted(id) {
+  return !!(state.courseProgress.levels[id] && state.courseProgress.levels[id].completed);
+}
 
-  const stages = (ov.stages || []).map((st) => {
-    const chips = (st.concepts || []).map((slug) => {
-      const c = bySlug[slug];
-      return c ? `<a class="pill accent" href="#/concepts/${encodeURIComponent(slug)}">${escapeHtml(c.title)}</a>` : '';
+function levelUnlocked(index) {
+  if (state.courseProgress.previewAll) return true;
+  if (index <= 0) return true;
+  const levels = (state.course && state.course.levels) || [];
+  const prev = levels[index - 1];
+  return !!(prev && levelCompleted(prev.id));
+}
+
+function computeXpAndRank() {
+  const levels = (state.course && state.course.levels) || [];
+  let xp = 0;
+  let done = 0;
+  let totalXp = 0;
+  for (const lv of levels) {
+    totalXp += Number(lv.xp || 0);
+    if (levelCompleted(lv.id)) {
+      done++;
+      xp += Number(lv.xp || 0);
+    }
+  }
+  const ranks = (state.course && state.course.ranks) || [{ min_xp: 0, title: '初入墨境', desc: '' }];
+  let rank = ranks[0];
+  for (const r of ranks) {
+    if (xp >= Number(r.min_xp || 0)) rank = r;
+  }
+  return { xp, done, total: levels.length, totalXp, rank };
+}
+
+function levelRequirements(level) {
+  const quiz = level.quiz || [];
+  const quizDone = quiz.filter((q) => state.quizProgress[q.id] === 'known').length;
+  const ex = level.exercise;
+  const codeDone = !ex || !!state.courseProgress.code[ex.id];
+  return {
+    quizTotal: quiz.length,
+    quizDone,
+    quizOk: quizDone >= quiz.length,
+    hasCode: !!ex,
+    codeDone,
+    satisfied: quizDone >= quiz.length && codeDone,
+  };
+}
+
+function renderCourseMap() {
+  const c = state.course;
+  const root = $('#view');
+  const prog = computeXpAndRank();
+  const levelIndex = {};
+  const levelsById = {};
+  c.levels.forEach((lv, i) => { levelIndex[lv.id] = i; levelsById[lv.id] = lv; });
+  const nextLevel = c.levels.find((lv) => !levelCompleted(lv.id)) || null;
+  const pct = prog.total ? Math.round((prog.done / prog.total) * 100) : 0;
+  const allDone = prog.total > 0 && prog.done === prog.total;
+
+  const chaptersHtml = c.chapters.map((ch) => {
+    const doneCount = ch.level_ids.filter((id) => levelCompleted(id)).length;
+    const levelsHtml = ch.level_ids.map((lid) => {
+      const lv = levelsById[lid];
+      if (!lv) return '';
+      const idx = levelIndex[lid];
+      const done = levelCompleted(lid);
+      const unlocked = levelUnlocked(idx);
+      const statusCls = done ? 'done' : (unlocked ? 'open' : 'locked');
+      const statusText = done ? '已通关' : (unlocked ? '可挑战' : '未解锁');
+      const tags = (lv.tags || []).map((t) => `<span class="pill">${escapeHtml(t)}</span>`).join('');
+      return `<div class="path-level ${statusCls}">
+        <button type="button" class="path-step ${statusCls}" data-level-id="${escapeHtml(lid)}" ${unlocked ? '' : 'aria-disabled="true"'}>
+          <span class="path-no">${done ? '✓' : String(lv.order).padStart(2, '0')}</span>
+          <span class="path-main">
+            <span class="path-meta">
+              <span class="path-status ${statusCls}">${statusText}</span>
+              <span class="path-xp">+${Number(lv.xp || 0)} XP</span>
+              ${lv.duration ? `<span class="path-dur">${escapeHtml(lv.duration)}</span>` : ''}
+            </span>
+            <span class="path-title">${escapeHtml(lv.title)}</span>
+            <span class="path-sub">${escapeHtml(lv.subtitle)}</span>
+            <span class="chip-row path-tags">${tags}</span>
+          </span>
+        </button>
+      </div>`;
     }).join('');
-    return `<div class="stage">
-      <div class="stage-n">${escapeHtml(st.n)}</div>
-      <div>
-        <div class="stage-title">${escapeHtml(st.title)}</div>
-        <div class="stage-desc">${escapeHtml(st.desc)}</div>
-        <div class="chip-row">${chips}</div>
-        <div class="stage-practice">动手：${escapeHtml(st.practice)}</div>
+    return `<section class="path-chapter">
+      <div class="path-chapter-head">
+        <div class="path-chapter-no">${escapeHtml(ch.no)}</div>
+        <div class="path-chapter-info">
+          <h2>${escapeHtml(ch.title)}<span>${escapeHtml(ch.subtitle)}</span></h2>
+          <p>${escapeHtml(ch.desc)}</p>
+        </div>
+        <div class="path-chapter-prog">${doneCount}/${ch.level_ids.length}</div>
       </div>
-    </div>`;
+      <div class="path-levels">${levelsHtml}</div>
+    </section>`;
   }).join('');
 
-  const cmds = (ov.commands || []).map((c) => `<div class="cmd-item">
-    <code>${escapeHtml(c.cmd)}</code>
-    <button class="btn small ghost" data-copy="${escapeHtml(c.cmd)}">复制</button>
-    <div class="cmd-desc">${escapeHtml(c.desc)}</div>
-  </div>`).join('');
+  root.innerHTML = `
+    <section class="quest-hero">
+      <div class="hero-kicker">GAMIFIED PATH · AGENT ENGINEERING</div>
+      <h1>Agent 工程<span class="grad">闯关路线</span></h1>
+      <p class="hero-desc">${escapeHtml(c.intro || c.subtitle || '')}</p>
+      <div class="quest-progress-card">
+        <div class="quest-progress-top">
+          <div class="quest-rank">
+            <span class="quest-rank-label">当前段位</span>
+            <strong>${escapeHtml(prog.rank.title)}</strong>
+            <span class="quest-rank-desc">${escapeHtml(prog.rank.desc || '')}</span>
+          </div>
+          <div class="quest-nums">
+            <span><b>${prog.done}</b> / ${prog.total} 关</span>
+            <span><b>${prog.xp}</b> / ${prog.totalXp} XP</span>
+          </div>
+        </div>
+        <div class="quest-bar"><span style="width:${pct}%"></span></div>
+        <div class="quest-actions">
+          ${nextLevel
+            ? `<a class="btn primary" href="#/learn/${encodeURIComponent(nextLevel.id)}">${prog.done ? '继续闯关' : '开始第一关'}：${escapeHtml(nextLevel.title)}</a>`
+            : '<span class="pill ok">全部通关</span>'}
+          <button type="button" class="btn small ghost" id="previewToggle">${state.courseProgress.previewAll ? '关闭预览模式' : '预览全部关卡'}</button>
+          <button type="button" class="btn small ghost" id="resetCourseBtn">重置闯关进度</button>
+        </div>
+        ${allDone ? `<div class="quest-complete-pill">已通关全部 ${prog.total} 关 —— 去 <a href="#/career">求职指南</a> 准备简历与面试 →</div>` : ''}
+      </div>
+    </section>
+    <div class="path-tip">玩法：每关按 <b>读讲义 → 看结构图 → 答八股 → 写代码过测试</b> 推进；满足通关条件后点「完成本关」解锁下一关。进度只保存在本机浏览器。</div>
+    <div class="path-map">${chaptersHtml}</div>
+  `;
+
+  const pv = $('#previewToggle');
+  if (pv) pv.onclick = () => {
+    state.courseProgress.previewAll = !state.courseProgress.previewAll;
+    saveCourseProgress();
+    renderCourseMap();
+  };
+  const resetBtn = $('#resetCourseBtn');
+  if (resetBtn) resetBtn.onclick = () => {
+    if (!window.confirm('确定重置闯关进度与八股掌握记录吗？（本机浏览器保存）')) return;
+    state.courseProgress = { levels: {}, code: {}, previewAll: false };
+    state.quizProgress = {};
+    state.quizRevealed = new Set();
+    state.codeDrafts = {};
+    state.codeRun = null;
+    clearCodeDrafts();
+    saveCourseProgress();
+    saveQuizProgress();
+    renderCourseMap();
+  };
+  $$('[data-level-id]', root).forEach((btn) => {
+    btn.onclick = () => {
+      const lid = btn.dataset.levelId;
+      const idx = levelIndex[lid];
+      if (!levelUnlocked(idx)) {
+        const prev = c.levels[idx - 1];
+        toast('先通过上一关：' + (prev ? prev.title : ''), 'warn');
+        return;
+      }
+      location.hash = '#/learn/' + encodeURIComponent(lid);
+    };
+  });
+}
+
+async function viewLevelPage(id) {
+  const root = $('#view');
+  if (!state.sources) {
+    try {
+      const s = await api('/api/sources');
+      state.sources = s.sources || [];
+    } catch (_e) { state.sources = []; }
+  }
+  let level;
+  try {
+    level = await api('/api/course/levels/' + encodeURIComponent(id));
+  } catch (e) {
+    root.innerHTML = `<div class="error-box">加载关卡失败：${escapeHtml(e.message)}</div>
+      <p style="text-align:center;margin-top:18px"><a class="btn ghost" href="#/learn">返回闯关路线</a></p>`;
+    return;
+  }
+  state.level = level;
+  state.codeRun = null;
+  renderLevelView(level, { justCompleted: false });
+  window.scrollTo(0, 0);
+}
+
+function renderLevelView(level, opts) {
+  opts = opts || {};
+  const root = $('#view');
+  const idx = state.course.levels.findIndex((lv) => lv.id === level.id);
+  if (!levelUnlocked(idx)) {
+    const prev = state.course.levels[idx - 1];
+    root.innerHTML = `<div class="locked-view">
+      <div class="locked-seal">锁</div>
+      <h1>这一关还没解锁</h1>
+      <p>先通过上一关：<strong>${escapeHtml(prev ? prev.title : '')}</strong>，再来挑战「${escapeHtml(level.title)}」。</p>
+      <div class="quest-actions" style="justify-content:center">
+        <a class="btn primary" href="#/learn">返回闯关路线</a>
+        ${prev ? `<a class="btn ghost" href="#/learn/${encodeURIComponent(prev.id)}">去上一关</a>` : ''}
+      </div>
+    </div>`;
+    return;
+  }
+
+  const completed = levelCompleted(level.id);
+  const req = levelRequirements(level);
+  const sourceById = {};
+  for (const s of (state.sources || [])) sourceById[s.id] = s;
+  const nextLevel = level.next_id ? state.course.levels.find((lv) => lv.id === level.next_id) : null;
+  const diagramHtml = (window.LankDiagrams && window.LankDiagrams.has(level.diagram))
+    ? window.LankDiagrams.render(level.diagram) : '';
+  const goalsHtml = (level.goals || []).map((g) => `<li>${escapeHtml(g)}</li>`).join('');
+
+  const quizHtml = level.quiz.length ? `<section class="level-block" id="levelQuiz">
+      <div class="block-head"><span class="block-no">03</span><h2>八股试炼</h2><span class="hint" id="levelQuizProgress"></span></div>
+      <div class="hint block-hint">先自己口述答案，再展开核对得分点；点「我会了」计入通关条件（与「八股题库」进度互通）。</div>
+      <div class="q-list" id="levelQuizList">${level.quiz.map((q) => quizCard(q, sourceById)).join('')}</div>
+    </section>` : '';
+
+  const codeHtml = level.exercise ? `<section class="level-block" id="levelCodeBlock">
+      <div class="block-head"><span class="block-no">04</span><h2>代码实战</h2><span class="pill mono">${escapeHtml((level.exercise.language || 'python').toUpperCase())}</span></div>
+      <div class="md code-prompt">${renderMarkdown(level.exercise.prompt)}</div>
+      <div class="code-criteria">
+        <div class="hint" style="margin-bottom:6px">隐藏测试（全部通过才算过关）：</div>
+        <div class="chip-row">${(level.exercise.test_names || []).map((n, i) => `<span class="pill">${i + 1}. ${escapeHtml(n)}</span>`).join('')}</div>
+      </div>
+      ${(level.exercise.hints || []).length ? `<details class="code-hints"><summary>提示（${level.exercise.hints.length} 条，卡住再看）</summary><ul>${level.exercise.hints.map((h) => `<li>${escapeHtml(h)}</li>`).join('')}</ul></details>` : ''}
+      <div class="code-shell">
+        <div class="code-shell-head">
+          <span class="code-file">solution.py</span>
+          <span class="hint code-tip">Ctrl/⌘ + Enter 运行 · Tab 缩进</span>
+          <span class="code-shell-actions">
+            <button type="button" class="btn small ghost" id="resetCodeBtn">重置代码</button>
+            <button type="button" class="btn small primary" id="runCodeBtn">运行测试</button>
+          </span>
+        </div>
+        <textarea id="codeEditor" class="code-editor" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="代码编辑器"></textarea>
+      </div>
+      <div id="codeResult" class="code-result"></div>
+      <div class="code-solution-wrap">
+        <button type="button" class="btn small ghost" id="showSolutionBtn">查看参考实现</button>
+        <div id="solutionBox" class="code-solution-box" style="display:none"></div>
+      </div>
+    </section>` : '';
+
+  const conceptHtml = level.concept ? `<div class="ext-block"><h3>概念卡延伸</h3><a class="chip-link" href="#/concepts/${encodeURIComponent(level.concept.slug)}">${escapeHtml(level.concept.title)} →</a></div>` : '';
+  const refsHtml = (level.lank_refs || []).length ? `<div class="ext-block"><h3>对照源码</h3><div class="chip-row">${level.lank_refs.map((p) => `<button type="button" class="code-chip" data-code-path="${escapeHtml(p)}">${escapeHtml(p)}</button>`).join('')}</div></div>` : '';
+  const sourcesHtml = (level.sources || []).length ? `<div class="ext-block"><h3>参考资料</h3><div class="source-list">${level.sources.map((s) => `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.title)}<span>${escapeHtml(s.author || '')}</span></a>`).join('')}</div></div>` : '';
 
   root.innerHTML = `
-    <section class="hero">
-      <div class="hero-kicker">INTERACTIVE LEARNING · AGENT ENGINEERING</div>
-      <h1>搭一个 Agent，<span class="grad">并真正看懂它</span></h1>
-      <p class="hero-desc">LANK 是一个从零手写 ReAct 框架的终端 Agent。这个页面把它的机制、源码、任务轨迹和八股知识放在一起：先读概念卡，再对照真实代码；刷自测题巩固；回放或发起一次任务，亲眼看到规划、工具调用、审核、预算与记忆检索是怎么发生的。</p>
-      <div class="hero-actions">
-        <a class="btn primary" href="#/concepts">浏览 ${ov.stats.concepts} 张概念卡</a>
-        <a class="btn ghost" href="#/runs">看任务轨迹</a>
-        <a class="btn ghost" href="#/quiz">刷自测题（${ov.stats.questions}）</a>
-        ${ov.project.has_career ? '<a class="btn ghost" href="#/career">求职指南</a>' : ''}
+    ${opts.justCompleted ? `<div class="clear-banner">
+      <div class="clear-seal">过</div>
+      <div class="clear-text">
+        <strong>本关通关！+${Number(level.xp || 0)} XP</strong>
+        <span>${nextLevel ? '下一关已解锁：' + escapeHtml(nextLevel.title) : '全部关卡已通关 —— 去求职指南准备简历与面试吧。'}</span>
       </div>
-      <span class="hero-seal" aria-hidden="true">学</span>
-    </section>
-
-    <section class="stat-grid">${statCards}</section>
-
-    <section class="section">
-      <div class="section-head"><h2>学习路径</h2><p>从机制到面试：每阶段对应概念卡与一个可以亲手做的动作</p></div>
-      <div class="stage-list">${stages}</div>
-    </section>
-
-    <section class="section two-col">
-      <div class="panel">
-        <h2>这个站点怎么用</h2>
-        <ol class="steps">
-          <li><strong>读概念卡</strong>：每张卡有「一句话 → 核心要点 → lank 代码对照 → 常见误区」。点击关联源码可直接看仓库里的真实片段。</li>
-          <li><strong>刷八股自测</strong>：先自己口述答案，再展开对照得分点与源码；「我会了 / 需复习」只保存在本机浏览器。</li>
-          <li><strong>看任务轨迹</strong>：回放历史 run 的事件流，或直接发起一个实验任务，观察 llm_request、tool_result、审批与审核事件。</li>
-          <li><strong>看记忆与评测</strong>：在「记忆解释」里问为什么这条记忆被召回；在「评测报告」查看任务级回归与前后对比。</li>
-          <li><strong>准备面试</strong>：读完「求职指南」，把项目讲成能承受三层追问的经历。</li>
-        </ol>
+      ${nextLevel ? `<a class="btn primary" href="#/learn/${encodeURIComponent(nextLevel.id)}">下一关 →</a>` : '<a class="btn primary" href="#/career">求职指南 →</a>'}
+    </div>` : ''}
+    <div class="level-head">
+      <div class="crumb"><a href="#/learn">← 返回闯关路线</a> · 第 ${level.order} 关 / 共 ${level.total_levels} 关</div>
+      <div class="level-chapter">${escapeHtml(level.chapter.no)} · ${escapeHtml(level.chapter.title)}</div>
+      <h1 class="concept-title">${escapeHtml(level.title)}</h1>
+      <p class="level-subtitle">${escapeHtml(level.subtitle)}</p>
+      <div class="concept-meta">
+        <span class="pill ${completed ? 'ok' : 'accent'}">${completed ? '已通关' : '进行中'}</span>
+        <span class="pill mono">+${Number(level.xp || 0)} XP</span>
+        ${level.duration ? `<span class="pill">${escapeHtml(level.duration)}</span>` : ''}
+        ${level.quiz.length ? `<span class="pill">八股 x${level.quiz.length}</span>` : ''}
+        ${level.exercise ? '<span class="pill">代码实战</span>' : ''}
+        <span class="pill">结构可视化</span>
       </div>
-      <div class="panel">
-        <h2>常用命令</h2>
-        <div class="cmd-list">${cmds}</div>
+    </div>
+    <div class="level-layout">
+      <div class="level-main">
+        <section class="level-block">
+          <div class="block-head"><span class="block-no">01</span><h2>本关讲义</h2></div>
+          <ul class="goal-list">${goalsHtml}</ul>
+          <div class="md">${renderMarkdown(level.lesson_markdown, { skipFirstH1: false })}</div>
+        </section>
+        <section class="level-block" id="diagramBlock">
+          <div class="block-head"><span class="block-no">02</span><h2>结构可视化</h2><span class="hint">点击步骤或点「播放流程」看高亮联动</span></div>
+          ${diagramHtml || '<div class="empty">本关暂无结构图</div>'}
+        </section>
+        ${quizHtml}
+        ${codeHtml}
+        <section class="level-block level-ext">
+          <div class="block-head"><span class="block-no">${level.exercise ? '05' : '04'}</span><h2>面试提示与延伸</h2></div>
+          <blockquote class="interview-tip"><strong>面试这样答：</strong>${escapeHtml(level.interview_tip || '')}</blockquote>
+          ${conceptHtml}
+          ${refsHtml}
+          ${sourcesHtml}
+          <div class="level-foot-nav">
+            ${level.prev_id ? `<a class="btn ghost" href="#/learn/${encodeURIComponent(level.prev_id)}">← 上一关</a>` : '<span></span>'}
+            ${level.next_id && completed ? `<a class="btn primary" href="#/learn/${encodeURIComponent(level.next_id)}">下一关 →</a>` : ''}
+          </div>
+        </section>
       </div>
-    </section>
+      <aside class="level-aside">
+        <div class="req-card">
+          <div class="req-head"><span class="req-kicker">本关通关条件</span><span class="pill ${completed ? 'ok' : ''}">${completed ? '已通关' : '进行中'}</span></div>
+          <div class="req-title">${escapeHtml(level.title)}</div>
+          <ul class="req-list">
+            <li class="${req.quizOk ? 'done' : ''}" id="reqQuiz"><span class="req-dot"></span><span>八股试炼 <b id="reqQuizCount">${req.quizDone}/${req.quizTotal}</b></span></li>
+            ${level.exercise ? `<li class="${req.codeDone ? 'done' : ''}" id="reqCode"><span class="req-dot"></span><span>代码实战 <b id="reqCodeState">${req.codeDone ? '已通过' : '待通过'}</b></span></li>` : ''}
+            <li class="done"><span class="req-dot"></span><span>读完讲义 + 看懂结构图</span></li>
+          </ul>
+          <button type="button" class="btn primary req-complete-btn" id="completeLevelBtn" ${(!req.satisfied || completed) ? 'disabled' : ''}>${completed ? '已通关 · +' + Number(level.xp || 0) + ' XP' : '完成本关 · +' + Number(level.xp || 0) + ' XP'}</button>
+          <div class="hint" id="reqHint">${completed ? '下一关已解锁，可继续前进。' : (req.satisfied ? '条件已满足，点击完成本关。' : '完成上面所有条件后即可通关。')}</div>
+          ${completed && nextLevel ? `<a class="btn ghost req-next" href="#/learn/${encodeURIComponent(nextLevel.id)}">下一关：${escapeHtml(nextLevel.title)} →</a>` : ''}
+          <div class="req-nav">
+            ${level.prev_id ? `<a href="#/learn/${encodeURIComponent(level.prev_id)}">← 上一关</a>` : '<span></span>'}
+            <a href="#/learn">返回路线图</a>
+          </div>
+        </div>
+      </aside>
+    </div>
   `;
+  afterLevelRender(level);
+}
+
+function afterLevelRender(level) {
+  const root = $('#view');
+  initDiagrams(root);
+  updateLevelRequirementsUI(level);
+
+  const qlist = $('#levelQuizList');
+  if (qlist) {
+    qlist.onclick = (e) => {
+      const toggle = e.target.closest('[data-quiz-toggle]');
+      if (toggle) {
+        const id = toggle.dataset.quizToggle;
+        const card = toggle.closest('.q-card');
+        if (!card) return;
+        const answer = card.querySelector('.q-answer');
+        if (state.quizRevealed.has(id)) state.quizRevealed.delete(id);
+        else state.quizRevealed.add(id);
+        if (answer) answer.classList.toggle('open');
+        toggle.textContent = state.quizRevealed.has(id) ? '收起答案' : '显示答案';
+        return;
+      }
+      const markBtn = e.target.closest('[data-quiz-mark]');
+      if (markBtn) {
+        markQuizQuestion(markBtn.dataset.quizMark, markBtn.dataset.mark, {
+          card: markBtn.closest('.q-card'),
+          onChange: () => updateLevelRequirementsUI(level),
+        });
+      }
+    };
+  }
+
+  const editor = $('#codeEditor');
+  if (editor && level.exercise) {
+    editor.value = state.codeDrafts[level.exercise.id] !== undefined
+      ? state.codeDrafts[level.exercise.id] : level.exercise.starter_code;
+    editor.addEventListener('input', () => {
+      state.codeDrafts[level.exercise.id] = editor.value;
+      saveCodeDrafts();
+    });
+    editor.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const start = editor.selectionStart;
+        const end = editor.selectionEnd;
+        editor.value = editor.value.slice(0, start) + '    ' + editor.value.slice(end);
+        editor.selectionStart = editor.selectionEnd = start + 4;
+        state.codeDrafts[level.exercise.id] = editor.value;
+        saveCodeDrafts();
+      } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        runLevelExercise();
+      }
+    });
+    const runBtn = $('#runCodeBtn');
+    if (runBtn) runBtn.onclick = runLevelExercise;
+    const resetBtn = $('#resetCodeBtn');
+    if (resetBtn) resetBtn.onclick = () => {
+      editor.value = level.exercise.starter_code;
+      state.codeDrafts[level.exercise.id] = editor.value;
+      saveCodeDrafts();
+      state.codeRun = null;
+      renderCodeResult(null);
+      updateLevelRequirementsUI(level);
+      toast('已重置为初始代码', 'info');
+    };
+    const solBtn = $('#showSolutionBtn');
+    if (solBtn) solBtn.onclick = async () => {
+      const box = $('#solutionBox');
+      if (!box) return;
+      if (box.style.display !== 'none') {
+        box.style.display = 'none';
+        solBtn.textContent = '查看参考实现';
+        return;
+      }
+      try {
+        const data = await api('/api/exercises/' + encodeURIComponent(level.exercise.id) + '/solution');
+        box.innerHTML = '<div class="hint" style="margin-bottom:6px">参考实现（先自己写出来再看，收获更大）</div>' +
+          '<pre class="code-ref"><code>' + escapeHtml(data.solution || '') + '</code></pre>';
+        box.style.display = 'block';
+        solBtn.textContent = '收起参考实现';
+      } catch (e) {
+        toast('加载参考实现失败：' + e.message, 'bad');
+      }
+    };
+    if (state.codeRun && state.codeRun.result) renderCodeResult(state.codeRun.result);
+  }
+
+  const completeBtn = $('#completeLevelBtn');
+  if (completeBtn) {
+    completeBtn.onclick = () => {
+      const req = levelRequirements(level);
+      if (!req.satisfied) {
+        toast('还有条件未完成：先答完八股并跑通代码测试', 'warn');
+        return;
+      }
+      if (levelCompleted(level.id)) return;
+      state.courseProgress.levels[level.id] = {
+        completed: true, xp: Number(level.xp || 0), at: Date.now(),
+      };
+      saveCourseProgress();
+      toast('通关成功！+' + Number(level.xp || 0) + ' XP', 'ok');
+      renderLevelView(level, { justCompleted: true });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+  }
+}
+
+function updateLevelRequirementsUI(level) {
+  const req = levelRequirements(level);
+  const completed = levelCompleted(level.id);
+  const qCount = $('#reqQuizCount');
+  if (qCount) qCount.textContent = req.quizDone + '/' + req.quizTotal;
+  const qLi = $('#reqQuiz');
+  if (qLi) qLi.classList.toggle('done', req.quizOk);
+  const cState = $('#reqCodeState');
+  if (cState) cState.textContent = req.codeDone ? '已通过' : '待通过';
+  const cLi = $('#reqCode');
+  if (cLi) cLi.classList.toggle('done', req.codeDone);
+  const progress = $('#levelQuizProgress');
+  if (progress) progress.textContent = '已掌握 ' + req.quizDone + '/' + req.quizTotal;
+  const btn = $('#completeLevelBtn');
+  if (btn && !completed) btn.disabled = !req.satisfied;
+  const hint = $('#reqHint');
+  if (hint && !completed) {
+    hint.textContent = req.satisfied ? '条件已满足，点击完成本关。' : '完成上面所有条件后即可通关。';
+  }
+}
+
+async function runLevelExercise() {
+  const level = state.level;
+  const ex = level && level.exercise;
+  const editor = $('#codeEditor');
+  if (!ex || !editor) return;
+  const code = editor.value;
+  state.codeDrafts[ex.id] = code;
+  saveCodeDrafts();
+  const btn = $('#runCodeBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '运行中…'; }
+  const box = $('#codeResult');
+  if (box) box.innerHTML = '<div class="code-running">正在隔离目录运行隐藏测试…</div>';
+  state.codeRun = { running: true, result: null };
+  try {
+    const result = await api('/api/code/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ exercise_id: ex.id, code }),
+    });
+    state.codeRun = { running: false, result };
+    if (result.passed) {
+      state.courseProgress.code[ex.id] = true;
+      saveCourseProgress();
+      toast('代码测试全部通过！', 'ok');
+    }
+    if (state.level && state.level.id === level.id) {
+      renderCodeResult(result);
+      updateLevelRequirementsUI(level);
+    }
+  } catch (e) {
+    const result = { passed: false, error: e.message, results: [], expected_tests: 0 };
+    state.codeRun = { running: false, result };
+    if (state.level && state.level.id === level.id) {
+      renderCodeResult(result);
+      updateLevelRequirementsUI(level);
+    }
+  } finally {
+    const liveBtn = $('#runCodeBtn');
+    if (liveBtn) { liveBtn.disabled = false; liveBtn.textContent = '运行测试'; }
+  }
+}
+
+function renderCodeResult(result) {
+  const box = $('#codeResult');
+  if (!box) return;
+  if (!result) { box.innerHTML = ''; return; }
+  let html = '';
+  if (result.error) html += '<div class="code-error">' + escapeHtml(result.error) + '</div>';
+  if (result.results && result.results.length) {
+    html += '<div class="test-list">' + result.results.map((r) => `<div class="test-row ${r.ok ? 'ok' : 'fail'}">
+      <span class="test-mark">${r.ok ? '通过' : '未过'}</span>
+      <span class="test-name">${escapeHtml(r.name)}</span>
+      ${r.detail ? `<span class="test-detail">${escapeHtml(r.detail)}</span>` : ''}
+    </div>`).join('') + '</div>';
+  }
+  if (result.passed) {
+    html += `<div class="code-pass">测试全部通过（${result.results.length}/${result.expected_tests}）· 代码实战已过关</div>`;
+  } else if (!result.error) {
+    html += '<div class="hint" style="margin-top:8px">还有测试未通过，修改代码后再运行；卡住可以展开上面的「提示」。</div>';
+  }
+  if (result.stdout && !result.passed) {
+    html += `<details class="code-output"><summary>程序输出</summary><pre>${escapeHtml(result.stdout)}</pre></details>`;
+  }
+  if (result.stderr && !result.passed) {
+    html += `<details class="code-output"><summary>错误输出</summary><pre>${escapeHtml(result.stderr)}</pre></details>`;
+  }
+  if (result.duration_ms != null) {
+    html += `<div class="hint" style="margin-top:6px">运行耗时 ${Number(result.duration_ms)}ms</div>`;
+  }
+  box.innerHTML = html;
+}
+
+/* ---------- 结构可视化通用交互 ---------- */
+
+function initDiagrams(scope) {
+  if (state.diagramTimer) {
+    clearInterval(state.diagramTimer);
+    state.diagramTimer = null;
+  }
+  const diagrams = $$('.diagram', scope);
+  function stopAllPlay() {
+    if (state.diagramTimer) {
+      clearInterval(state.diagramTimer);
+      state.diagramTimer = null;
+    }
+    diagrams.forEach((dg) => {
+      dg.dataset.playing = '0';
+      const b = $('[data-dg-play]', dg);
+      if (b) b.textContent = '播放流程';
+    });
+  }
+  diagrams.forEach((dg) => {
+    const nodes = $$('[data-step]', dg.querySelector('.diagram-canvas') || dg);
+    const stepBtns = $$('.dg-step-btn', dg);
+    const caption = $('.dg-caption', dg);
+    const playBtn = $('[data-dg-play]', dg);
+    function activate(rawIndex) {
+      const step = String(rawIndex);
+      nodes.forEach((n) => n.classList.toggle('active', n.getAttribute('data-step') === step));
+      stepBtns.forEach((b) => b.classList.toggle('active', b.dataset.dstep === step));
+      const btn = stepBtns.find((b) => b.dataset.dstep === step);
+      if (caption && btn) {
+        caption.innerHTML = '<strong>' + escapeHtml(btn.dataset.label || '') + '</strong><span>' + escapeHtml(btn.dataset.desc || '') + '</span>';
+      }
+    }
+    stepBtns.forEach((b) => {
+      b.onclick = () => {
+        stopAllPlay();
+        activate(b.dataset.dstep);
+      };
+    });
+    if (playBtn && stepBtns.length) {
+      playBtn.onclick = () => {
+        if (dg.dataset.playing === '1') {
+          stopAllPlay();
+          return;
+        }
+        stopAllPlay();
+        dg.dataset.playing = '1';
+        playBtn.textContent = '暂停';
+        let i = 0;
+        activate(0);
+        state.diagramTimer = setInterval(() => {
+          i = (i + 1) % stepBtns.length;
+          activate(i);
+        }, 1400);
+      };
+    }
+    activate(stepBtns.length ? stepBtns[0].dataset.dstep : '0');
+  });
 }
 
 /* ============ 视图：概念卡 ============ */
@@ -542,10 +1117,10 @@ function quizCard(q, sourceById) {
   const status = state.quizProgress[q.id] || '';
   const revealed = state.quizRevealed.has(q.id);
   const diff = { basic: '基础', intermediate: '进阶', advanced: '高级' }[q.difficulty] || q.difficulty || '';
-  const conceptTitle = (state.quiz.concepts || {})[q.concept] || q.concept;
+  const conceptTitle = q.conceptTitle || (state.quiz && state.quiz.concepts && state.quiz.concepts[q.concept]) || q.concept;
   const refs = (q.code_refs || []).map((p) => `<button class="code-chip" data-code-path="${escapeHtml(p)}">${escapeHtml(p)}</button>`).join('');
   const sources = (q.source_ids || []).map((sid) => quizSourceChip(sid, sourceById)).join('');
-  const statusPill = status === 'known' ? '<span class="pill ok">已掌握</span>' : (status === 'review' ? '<span class="pill warn">需复习</span>' : '');
+  const statusPill = status === 'known' ? '<span class="pill ok" data-qstatus="1">已掌握</span>' : (status === 'review' ? '<span class="pill warn" data-qstatus="1">需复习</span>' : '');
 
   return `<article class="q-card ${status ? 'mark-' + status : ''}" data-qid="${escapeHtml(q.id)}">
     <div class="q-meta">
@@ -691,28 +1266,32 @@ function renderQuizList() {
   }
 }
 
-function markQuizQuestion(qid, mark) {
+function updateQuizCardMark(card, qid) {
+  if (!card) return;
+  const st = state.quizProgress[qid];
+  card.classList.toggle('mark-known', st === 'known');
+  card.classList.toggle('mark-review', st === 'review');
+  const meta = card.querySelector('.q-meta');
+  if (!meta) return;
+  $$('[data-qstatus]', meta).forEach((p) => p.remove());
+  if (st === 'known') meta.insertAdjacentHTML('beforeend', '<span class="pill ok" data-qstatus="1">已掌握</span>');
+  if (st === 'review') meta.insertAdjacentHTML('beforeend', '<span class="pill warn" data-qstatus="1">需复习</span>');
+}
+
+function markQuizQuestion(qid, mark, opts) {
+  opts = opts || {};
   const cur = state.quizProgress[qid];
   if (cur === mark) delete state.quizProgress[qid];
   else state.quizProgress[qid] = mark;
   saveQuizProgress();
-  const all = allQuestions();
-  updateQuizStats(all);
-  if (state.quizStatusFilter !== 'all') {
-    renderQuizList();
-    return;
+  const card = opts.card || $$('.q-card').find((c) => c.dataset.qid === qid);
+  updateQuizCardMark(card, qid);
+  const quizList = $('#quizList');
+  if (quizList) {
+    updateQuizStats(allQuestions());
+    if (state.quizStatusFilter !== 'all') renderQuizList();
   }
-  const cards = $$('.q-card');
-  const card = cards.find((c) => c.dataset.qid === qid);
-  if (!card) return;
-  card.classList.toggle('mark-known', state.quizProgress[qid] === 'known');
-  card.classList.toggle('mark-review', state.quizProgress[qid] === 'review');
-  const meta = card.querySelector('.q-meta');
-  if (!meta) return;
-  $$('.pill.ok, .pill.warn', meta).forEach((p) => { if (p.textContent === '已掌握' || p.textContent === '需复习') p.remove(); });
-  const st = state.quizProgress[qid];
-  if (st === 'known') meta.insertAdjacentHTML('beforeend', '<span class="pill ok">已掌握</span>');
-  if (st === 'review') meta.insertAdjacentHTML('beforeend', '<span class="pill warn">需复习</span>');
+  if (opts.onChange) opts.onChange();
 }
 
 function bindQuizList() {
@@ -1481,6 +2060,6 @@ VIEWS.quiz = viewQuizWrapped;
 window.addEventListener('hashchange', navigate);
 
 if (!location.hash) {
-  try { history.replaceState(null, '', '#/overview'); } catch (_e) { /* ignore */ }
+  try { history.replaceState(null, '', '#/learn'); } catch (_e) { /* ignore */ }
 }
 navigate();

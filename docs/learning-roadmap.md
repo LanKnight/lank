@@ -8,7 +8,7 @@
 - **网页形态**：以 lank 为教具的**交互式教学/实验页**——带学习者操作和拆解 lank 的模块（改提示词/工具/记忆、看执行轨迹、做实验），不要求学习者从零重写一个 Agent。
 - **成果去向**：网页不会另起炉灶，而是在已有站点 `D:\aboutWork\assignment\lankhub`（Next.js 16 + React 19 + Prisma 7 + SQLite + Auth.js）上**新增学习模块**；本仓库只做 lank 本体优化 + 教学内容数据沉淀，**当前不修改 lankhub 的任何代码**（只读调研记录见 `docs/gap-analysis.md` 第 3 节）。
 - **数据先行**：已查阅资料与八股结构化保存到 `content/`（`sources.json`、`concepts/*.md`、`quiz/*.json`、`career/interview-guide.md`，当前共 14 个来源、11 张概念卡、6 组 59 题），字段契约见 `content/README.md`，网页直接读取。
-- **当前进展（2026-12-18 更新）**：缺口清单 P0/P1/P2 已全部落地（trace/交互抽象/eval、上下文与记忆解释、预算与恢复、沙箱与注入标记、MCP、RAG 与评测、API 工程与韧性、工具容错、Subagent/Skill、求职指南与框架对比卡）；**学习网页已在本仓库实现**（`lank web`：`lank/web_server.py` + `web/`，纯标准库、无构建步骤），视觉风格与设计语言已对齐 lankhub（纸白底/墨色宋体/细灰描边卡片/墨色主按钮/深墨代码块/朱红印章，详见 `web/README.md`），先在本地审核测试体验，后续由你自行合并到 lankhub 学习模块。因此阶段 A/B/C 的内容已可在 `lank web` 中体验；下文第 4 节阶段 C 的「FastAPI/SSE」为最初设想，实际落地为「Python 标准库 HTTP 服务 + 轮询/后续可换 SSE」。
+- **当前进展（2026-12-18 更新）**：缺口清单 P0/P1/P2 已全部落地；**学习网页已在本仓库实现并按反馈重做为闯关式一条龙路线**（`lank web`：首页 6 章 14 关，每关「讲义 → 结构可视化 → 八股试炼 → 代码实战（子进程隐藏测试）→ 通关解锁」，XP/段位/进度本机保存；`lank/course.py` + `lank/web_server.py` + `web/` 纯标准库零构建；视觉沿用对齐 lankhub 的纸白/墨色宋体/细灰描边/深墨代码块/朱红印章，详见 `web/README.md`），先在本地审核测试体验，后续由你自行合并到 lankhub 学习模块。阶段 A/B/C 的内容已可在 `lank web` 体验；下文第 4 节阶段 C 的「FastAPI/SSE」为最初设想，实际落地为「Python 标准库 HTTP 服务 + 轮询/后续可换 SSE」。
 - 下文第 4 节中「阶段 C 网页 MVP」的执行载体据此调整为 **lankhub 的学习模块**；阶段 A、B 仍在本仓库完成。
 
 ## 1. 总体思路

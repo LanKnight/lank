@@ -1,0 +1,301 @@
+{
+  "ex-react-loop": {
+    "id": "ex-react-loop",
+    "title": "手写会停的 ReAct 循环",
+    "language": "python",
+    "prompt": "实现一个会停下来的 mini ReAct 循环：\n\n```python\ndef run_agent(think, act, max_steps=5):\n    ...\n```\n\n- `think(observations)` 接收当前所有观察（字符串列表），返回一个字典：\n  - `{\"final\": \"最终回答\"}`：结束循环；\n  - `{\"action\": \"工具名\", \"input\": 任意参数}`：执行工具。\n- `act(action, input)` 返回一条观察字符串。\n- 每执行一次工具，把观察追加到 `observations`，进入下一轮思考。\n- 返回 `{\"status\": \"done\"|\"max_steps\", \"answer\": 最终回答或空字符串, \"observations\": [...]}`。\n- 达到 `max_steps` 次思考仍未获得 `final`（包括 `max_steps=0`），返回 `status=\"max_steps\"`。\n",
+    "starter_code": "def run_agent(think, act, max_steps=5):\n    \"\"\"反复调用 think(observations)，直到得到 final 或到达 max_steps。\"\"\"\n    observations = []\n    # TODO: 写一个会停的循环\n    raise NotImplementedError\n",
+    "solution": "def run_agent(think, act, max_steps=5):\n    \"\"\"反复调用 think(observations)，直到得到 final 或到达 max_steps。\"\"\"\n    observations = []\n    for _ in range(max(0, int(max_steps))):\n        decision = think(observations)\n        if \"final\" in decision:\n            return {\"status\": \"done\", \"answer\": str(decision[\"final\"]),\n                    \"observations\": observations}\n        observation = act(decision.get(\"action\"), decision.get(\"input\"))\n        observations.append(str(observation))\n    return {\"status\": \"max_steps\", \"answer\": \"\", \"observations\": observations}\n",
+    "tests": [
+      {
+        "name": "第一次思考就给出最终回答",
+        "code": "\nres = solution.run_agent(lambda obs: {\"final\": \"你好\"}, lambda a, i: \"unused\")\nassert res[\"status\"] == \"done\"\nassert res[\"answer\"] == \"你好\"\nassert res[\"observations\"] == []\n"
+      },
+      {
+        "name": "执行一次工具后把观察带回思考",
+        "code": "\ncalls = []\ndef think(obs):\n    if not obs:\n        return {\"action\": \"search\", \"input\": \"lank\"}\n    return {\"final\": \"找到:\" + obs[-1]}\ndef act(action, payload):\n    calls.append((action, payload))\n    return \"结果A\"\nres = solution.run_agent(think, act, max_steps=5)\nassert res[\"status\"] == \"done\"\nassert res[\"answer\"] == \"找到:结果A\"\nassert res[\"observations\"] == [\"结果A\"]\nassert calls == [(\"search\", \"lank\")]\n"
+      },
+      {
+        "name": "达到最大步数时停止并保留观察",
+        "code": "\nseen = []\ndef think(obs):\n    seen.append(len(obs))\n    return {\"action\": \"ping\", \"input\": len(obs)}\nres = solution.run_agent(think, lambda a, i: \"pong\", max_steps=2)\nassert res[\"status\"] == \"max_steps\"\nassert res[\"answer\"] == \"\"\nassert res[\"observations\"] == [\"pong\", \"pong\"]\nassert seen == [0, 1]\n"
+      },
+      {
+        "name": "max_steps=0 直接停止",
+        "code": "\nres = solution.run_agent(lambda obs: {\"final\": \"x\"}, lambda a, i: \"y\", max_steps=0)\nassert res[\"status\"] == \"max_steps\"\nassert res[\"observations\"] == []\n"
+      }
+    ],
+    "hints": [
+      "用一个 for 循环跑 max_steps 次最直接。",
+      "think 返回的字典里先判断有没有 \"final\"。",
+      "每次 act 的返回值 append 到 observations，再把同一个列表传给下一次 think。"
+    ]
+  },
+  "ex-validate-args": {
+    "id": "ex-validate-args",
+    "title": "工具参数校验器",
+    "language": "python",
+    "prompt": "实现工具参数校验 `validate_arguments(schema, arguments)`：\n\n- `schema` 形如 `{\"path\": {\"type\": \"string\", \"required\": True}, \"count\": {\"type\": \"integer\", \"required\": False}}`；\n- 支持的 `type`：`string / integer / number / boolean / array / object`；\n- `arguments` 是模型传来的参数字典（可能为 `None`）；\n- 返回错误信息字符串列表（全部合法返回 `[]`），需要检查：\n  1. 缺少必填参数（`required` 缺省视为 `False`）；\n  2. 已有参数的类型不匹配（`number` 接受 int 或 float；**`bool` 不算 `integer`/`number`**）；\n  3. 传入了 schema 未声明的多余字段；\n- 每条错误信息必须包含出问题的字段名（方便回填给模型修正）。\n",
+    "starter_code": "def validate_arguments(schema, arguments):\n    \"\"\"返回错误信息列表；没有错误返回 []。\"\"\"\n    # TODO: 校验必填、类型与多余字段\n    raise NotImplementedError\n",
+    "solution": "_TYPE_CHECKS = {\n    \"string\": lambda v: isinstance(v, str),\n    \"integer\": lambda v: isinstance(v, int) and not isinstance(v, bool),\n    \"number\": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),\n    \"boolean\": lambda v: isinstance(v, bool),\n    \"array\": lambda v: isinstance(v, list),\n    \"object\": lambda v: isinstance(v, dict),\n}\n\n\ndef validate_arguments(schema, arguments):\n    \"\"\"返回错误信息列表；没有错误返回 []。\"\"\"\n    schema = schema or {}\n    args = arguments if isinstance(arguments, dict) else {}\n    errors = []\n    for field, spec in schema.items():\n        if field not in args:\n            if (spec or {}).get(\"required\"):\n                errors.append(f\"缺少必填参数: {field}\")\n            continue\n        expected = (spec or {}).get(\"type\")\n        check = _TYPE_CHECKS.get(expected)\n        if check is not None and not check(args[field]):\n            errors.append(f\"参数类型错误: {field} 期望 {expected}\")\n    for field in args:\n        if field not in schema:\n            errors.append(f\"未知参数: {field}\")\n    return errors\n",
+    "tests": [
+      {
+        "name": "全部合法时返回空列表",
+        "code": "\nschema = {\"path\": {\"type\": \"string\", \"required\": True},\n          \"count\": {\"type\": \"integer\"},\n          \"ratio\": {\"type\": \"number\"},\n          \"flag\": {\"type\": \"boolean\"},\n          \"tags\": {\"type\": \"array\"},\n          \"meta\": {\"type\": \"object\"}}\nargs = {\"path\": \"a.txt\", \"count\": 2, \"ratio\": 1.5, \"flag\": True, \"tags\": [\"x\"], \"meta\": {}}\nerrs = solution.validate_arguments(schema, args)\nassert errs == [], errs\n"
+      },
+      {
+        "name": "缺少必填参数要在错误里点名字段",
+        "code": "\nerrs = solution.validate_arguments({\"path\": {\"type\": \"string\", \"required\": True}}, {})\nassert len(errs) == 1\nassert \"path\" in errs[0]\n"
+      },
+      {
+        "name": "可选参数缺失不报错；None 参数按空字典处理",
+        "code": "\nschema = {\"query\": {\"type\": \"string\", \"required\": True},\n          \"top_k\": {\"type\": \"integer\", \"required\": False}}\nerrs = solution.validate_arguments(schema, None)\nassert len(errs) == 1 and \"query\" in errs[0]\nassert solution.validate_arguments({\"top_k\": {\"type\": \"integer\"}}, {}) == []\n"
+      },
+      {
+        "name": "类型不匹配与 bool 陷阱",
+        "code": "\nerrs = solution.validate_arguments({\"count\": {\"type\": \"integer\"}}, {\"count\": \"3\"})\nassert len(errs) == 1 and \"count\" in errs[0]\nerrs = solution.validate_arguments({\"count\": {\"type\": \"integer\"}}, {\"count\": True})\nassert len(errs) == 1 and \"count\" in errs[0]\n"
+      },
+      {
+        "name": "多余字段要被拒绝",
+        "code": "\nerrs = solution.validate_arguments({\"q\": {\"type\": \"string\"}}, {\"q\": \"hi\", \"extra\": 1})\nassert len(errs) == 1 and \"extra\" in errs[0]\n"
+      }
+    ],
+    "hints": [
+      "先处理 arguments 不是 dict 的情况（当成 {}）。",
+      "可以写一个类型名到检查函数的映射表。",
+      "检查类型时记得 bool 是 int 的子类，需要单独排除。"
+    ]
+  },
+  "ex-trim-history": {
+    "id": "ex-trim-history",
+    "title": "按字符预算裁剪历史",
+    "language": "python",
+    "prompt": "实现历史裁剪 `trim_history(messages, max_chars)`：\n\n- `messages` 是消息列表，每条形如 `{\"role\": \"user\", \"content\": \"...\"}`；\n- 从**最新**消息开始往前保留，直到保留消息的 `content` 字符数总和不超过 `max_chars`；\n- 返回保留的消息列表，**保持原来的先后顺序**，且不修改原列表/原对象；\n- 一旦遇到放不下的消息就停止，不跳过它去保留更早的消息；\n- 总是至少保留最新一条消息：如果它本身超过预算，把它的 `content` 截断到 `max_chars` 个字符（返回浅拷贝，不改原对象）；\n- `max_chars <= 0` 或消息为空时返回 `[]`。\n",
+    "starter_code": "def trim_history(messages, max_chars):\n    \"\"\"从最新消息往前保留，直到 content 总长度不超过 max_chars。\"\"\"\n    # TODO\n    raise NotImplementedError\n",
+    "solution": "def trim_history(messages, max_chars):\n    \"\"\"从最新消息往前保留，直到 content 总长度不超过 max_chars。\"\"\"\n    items = list(messages or [])\n    if not items or max_chars <= 0:\n        return []\n    budget = int(max_chars)\n    kept = []\n    total = 0\n    for msg in reversed(items):\n        content = str(msg.get(\"content\", \"\") or \"\")\n        if not kept:\n            copy = dict(msg)\n            if len(content) > budget:\n                copy[\"content\"] = content[:budget]\n                total = budget\n            else:\n                total = len(content)\n            kept.append(copy)\n            if total >= budget:\n                break\n            continue\n        if total + len(content) > budget:\n            break\n        copy = dict(msg)\n        copy[\"content\"] = content\n        kept.append(copy)\n        total += len(content)\n        if total >= budget:\n            break\n    kept.reverse()\n    return kept\n",
+    "tests": [
+      {
+        "name": "按预算保留最新的若干条并保持顺序",
+        "code": "\nmsgs = [{\"role\": \"user\", \"content\": \"a\" * 5},\n        {\"role\": \"assistant\", \"content\": \"b\" * 5},\n        {\"role\": \"user\", \"content\": \"c\" * 5}]\nkept = solution.trim_history(msgs, 10)\nassert [m[\"content\"][0] for m in kept] == [\"b\", \"c\"]\nassert len(kept) == 2\n"
+      },
+      {
+        "name": "遇到放不下的消息就停止，不跳过它",
+        "code": "\nmsgs = [{\"role\": \"user\", \"content\": \"x\" * 2},\n        {\"role\": \"assistant\", \"content\": \"y\" * 5},\n        {\"role\": \"user\", \"content\": \"z\" * 5}]\nkept = solution.trim_history(msgs, 6)\nassert len(kept) == 1\nassert kept[0][\"content\"] == \"z\" * 5\n"
+      },
+      {
+        "name": "最新一条超预算时截断且不改原对象",
+        "code": "\nmsgs = [{\"role\": \"user\", \"content\": \"abcdefghij\"}]\nkept = solution.trim_history(msgs, 4)\nassert kept[0][\"content\"] == \"abcd\"\nassert msgs[0][\"content\"] == \"abcdefghij\"\n"
+      },
+      {
+        "name": "空输入与非法预算返回空列表",
+        "code": "\nassert solution.trim_history([], 10) == []\nassert solution.trim_history([{\"role\": \"user\", \"content\": \"hi\"}], 0) == []\nassert solution.trim_history([{\"role\": \"user\", \"content\": \"hi\"}], -5) == []\n"
+      }
+    ],
+    "hints": [
+      "从 reversed(messages) 开始遍历，最后再 reverse 回来。",
+      "区分「还没保留任何消息」（允许截断）和「已经保留了消息」（放不下就 break）。",
+      "返回 dict(msg) 的浅拷贝即可，避免改动原消息。"
+    ]
+  },
+  "ex-score-memory": {
+    "id": "ex-score-memory",
+    "title": "记忆检索打分与重排",
+    "language": "python",
+    "prompt": "实现记忆重排 `rank_memories(query_keywords, memories, top_k=3)`：\n\n- `query_keywords`：关键词字符串列表（可能为空）；\n- `memories`：每条形如 `{\"text\": str, \"freshness\": float, \"importance\": float}`；\n- `relevance` = 命中关键词数 / 关键词总数（大小写不敏感；关键词出现在 `text` 中即算命中；关键词为空时 `relevance=0`）；\n- `score = 0.4 * relevance + 0.3 * freshness + 0.3 * importance`；\n- 按 `score` 从高到低排序，**同分保持原有先后顺序**；返回前 `top_k` 条的 `text` 列表；\n- 不修改输入列表；`top_k <= 0` 返回 `[]`。\n",
+    "starter_code": "def rank_memories(query_keywords, memories, top_k=3):\n    \"\"\"按 0.4*relevance + 0.3*freshness + 0.3*importance 排序并取前 top_k 条文本。\"\"\"\n    # TODO\n    raise NotImplementedError\n",
+    "solution": "def rank_memories(query_keywords, memories, top_k=3):\n    \"\"\"按 0.4*relevance + 0.3*freshness + 0.3*importance 排序并取前 top_k 条文本。\"\"\"\n    keywords = [str(k).lower() for k in (query_keywords or []) if str(k)]\n    scored = []\n    for index, memory in enumerate(memories or []):\n        text = str(memory.get(\"text\", \"\"))\n        lowered = text.lower()\n        if keywords:\n            hits = sum(1 for keyword in keywords if keyword in lowered)\n            relevance = hits / len(keywords)\n        else:\n            relevance = 0.0\n        score = (0.4 * relevance\n                 + 0.3 * float(memory.get(\"freshness\", 0.0))\n                 + 0.3 * float(memory.get(\"importance\", 0.0)))\n        scored.append((score, index, text))\n    scored.sort(key=lambda item: (-item[0], item[1]))\n    return [text for _score, _index, text in scored[:max(0, int(top_k))]]\n",
+    "tests": [
+      {
+        "name": "多因子加权排序正确",
+        "code": "\nmemories = [\n    {\"text\": \"用户喜欢架构设计\", \"freshness\": 1.0, \"importance\": 1.0},\n    {\"text\": \"用户喜欢喝咖啡\", \"freshness\": 1.0, \"importance\": 0.3},\n    {\"text\": \"架构设计评审流程\", \"freshness\": 0.2, \"importance\": 0.5},\n]\nres = solution.rank_memories([\"架构\"], memories, top_k=3)\nassert res == [\"用户喜欢架构设计\", \"架构设计评审流程\", \"用户喜欢喝咖啡\"], res\n"
+      },
+      {
+        "name": "大小写不敏感、多关键词按命中比例算",
+        "code": "\nmemories = [\n    {\"text\": \"RAG 检索增强生成\", \"freshness\": 0.5, \"importance\": 0.5},\n    {\"text\": \"检索技巧\", \"freshness\": 0.5, \"importance\": 0.5},\n]\nres = solution.rank_memories([\"rag\", \"检索\"], memories, top_k=1)\nassert res == [\"RAG 检索增强生成\"]\n"
+      },
+      {
+        "name": "同分保持原顺序且 top_k 生效",
+        "code": "\nmemories = [\n    {\"text\": \"第一条\", \"freshness\": 0.5, \"importance\": 0.5},\n    {\"text\": \"第二条\", \"freshness\": 0.5, \"importance\": 0.5},\n    {\"text\": \"第三条\", \"freshness\": 0.5, \"importance\": 0.5},\n]\nassert solution.rank_memories([\"不存在\"], memories, top_k=2) == [\"第一条\", \"第二条\"]\nassert solution.rank_memories([\"不存在\"], memories, top_k=0) == []\n"
+      },
+      {
+        "name": "空关键词按新鲜度与重要性排序且不改输入",
+        "code": "\nmemories = [\n    {\"text\": \"旧但重要\", \"freshness\": 0.1, \"importance\": 0.9},\n    {\"text\": \"新又重要\", \"freshness\": 1.0, \"importance\": 0.9},\n]\nsnapshot = [dict(m) for m in memories]\nres = solution.rank_memories([], memories, top_k=2)\nassert res == [\"新又重要\", \"旧但重要\"], res\nassert memories == snapshot\n"
+      }
+    ],
+    "hints": [
+      "先算 relevance（注意空关键词），再套公式。",
+      "用 (score, index) 排序，index 作为第二关键字就能稳定同分顺序。",
+      "排序用 reverse=True 时注意同分顺序会反，所以用 -score 升序更稳。"
+    ]
+  },
+  "ex-chunk-text": {
+    "id": "ex-chunk-text",
+    "title": "RAG 固定窗口切块",
+    "language": "python",
+    "prompt": "实现固定窗口切块 `chunk_text(text, size=20, overlap=5)`：\n\n- 从位置 0 开始，每块取 `text[start:start+size]`；\n- 若 `start + size >= len(text)` 则这是最后一块，结束；\n- 否则下一次从 `start + (size - overlap)` 继续；\n- 参数校验：`size <= 0`、`overlap < 0` 或 `overlap >= size` 时抛 `ValueError`；\n- 空白文本（`strip()` 后为空）返回 `[]`；\n- 返回块（字符串）列表。\n",
+    "starter_code": "def chunk_text(text, size=20, overlap=5):\n    \"\"\"把文本按固定窗口切块，相邻块重叠 overlap 个字符。\"\"\"\n    # TODO\n    raise NotImplementedError\n",
+    "solution": "def chunk_text(text, size=20, overlap=5):\n    \"\"\"把文本按固定窗口切块，相邻块重叠 overlap 个字符。\"\"\"\n    if size <= 0 or overlap < 0 or overlap >= size:\n        raise ValueError(\"size/overlap 参数非法\")\n    content = str(text or \"\")\n    if not content.strip():\n        return []\n    chunks = []\n    start = 0\n    n = len(content)\n    while start < n:\n        chunks.append(content[start:start + size])\n        if start + size >= n:\n            break\n        start += size - overlap\n    return chunks\n",
+    "tests": [
+      {
+        "name": "固定窗口 + 重叠切块",
+        "code": "\nassert solution.chunk_text(\"abcdefghij\", size=4, overlap=1) == [\"abcd\", \"defg\", \"ghij\"]\n"
+      },
+      {
+        "name": "最后一块可以短于 size",
+        "code": "\nassert solution.chunk_text(\"abcdefghijklm\", size=5, overlap=2) == [\"abcde\", \"defgh\", \"ghijk\", \"jklm\"]\n"
+      },
+      {
+        "name": "无重叠时按 size 顺切",
+        "code": "\nassert solution.chunk_text(\"abcdef\", size=2, overlap=0) == [\"ab\", \"cd\", \"ef\"]\n"
+      },
+      {
+        "name": "非法参数抛 ValueError，空白文本返回空列表",
+        "code": "\nfor args in [(10, 5, 5), (10, 0, 0), (10, 5, -1), (10, 3, 4)]:\n    size, overlap = args[1], args[2]\n    try:\n        solution.chunk_text(\"abc\", size=size, overlap=overlap)\n    except ValueError:\n        pass\n    else:\n        raise AssertionError(f\"应当报错: size={size}, overlap={overlap}\")\nassert solution.chunk_text(\"\", size=4, overlap=1) == []\nassert solution.chunk_text(\"   \" + chr(10) + \"  \", size=4, overlap=1) == []\n"
+      }
+    ],
+    "hints": [
+      "先做参数校验（注意 overlap 不能大于等于 size，否则会死循环）。",
+      "用 while start < n，最后一块判断 start + size >= n 就 break。",
+      "空文本在切块前先 strip 判断。"
+    ]
+  },
+  "ex-prepare-resume": {
+    "id": "ex-prepare-resume",
+    "title": "断点恢复：只跑剩下的步骤",
+    "language": "python",
+    "prompt": "实现断点恢复预处理 `prepare_resume(state)`：\n\n`state` 形如：\n\n```python\n{\n  \"status\": \"paused\",              # running / paused / done / abandoned ...\n  \"plan\": {\n    \"steps\": [\n      {\"id\": 1, \"title\": \"创建文件\", \"status\": \"done\"},\n      {\"id\": 2, \"title\": \"读回确认\", \"status\": \"in_progress\"}\n    ],\n    \"review_rounds_used\": 1\n  }\n}\n```\n\n- 只有当 `status` 是 `\"running\"` 或 `\"paused\"`，且 `plan.steps` 是非空列表时才能恢复，否则抛 `ValueError`；\n- 只返回未完成的步骤（`status != \"done\"`），保持原顺序；\n- 其中 `\"in_progress\"` 要重置为 `\"pending\"`（浅拷贝，不修改原对象）；其他状态原样保留；\n- 全部步骤都已完成时返回 `steps: []`（不报错）；\n- 返回 `{\"steps\": [...], \"review_rounds_used\": int}`，`review_rounds_used` 缺省为 0；\n- 不修改传入的 `state`。\n",
+    "starter_code": "def prepare_resume(state):\n    \"\"\"校验可恢复性，返回待执行步骤与审核轮次。\"\"\"\n    # TODO\n    raise NotImplementedError\n",
+    "solution": "def prepare_resume(state):\n    \"\"\"校验可恢复性，返回待执行步骤与审核轮次。\"\"\"\n    if not isinstance(state, dict):\n        raise ValueError(\"state 非法\")\n    if state.get(\"status\") not in (\"running\", \"paused\"):\n        raise ValueError(\"该状态不可恢复\")\n    plan = state.get(\"plan\") or {}\n    steps = plan.get(\"steps\")\n    if not isinstance(steps, list) or not steps:\n        raise ValueError(\"没有可恢复的计划步骤\")\n    result_steps = []\n    for step in steps:\n        if not isinstance(step, dict):\n            continue\n        if step.get(\"status\") == \"done\":\n            continue\n        copy = dict(step)\n        if copy.get(\"status\") == \"in_progress\":\n            copy[\"status\"] = \"pending\"\n        result_steps.append(copy)\n    return {\n        \"steps\": result_steps,\n        \"review_rounds_used\": int(plan.get(\"review_rounds_used\", 0) or 0),\n    }\n",
+    "tests": [
+      {
+        "name": "过滤已完成步骤并把 in_progress 重置为 pending",
+        "code": "\nstate = {\n    \"status\": \"paused\",\n    \"plan\": {\n        \"steps\": [\n            {\"id\": 1, \"title\": \"a\", \"status\": \"done\"},\n            {\"id\": 2, \"title\": \"b\", \"status\": \"in_progress\"},\n            {\"id\": 3, \"title\": \"c\", \"status\": \"pending\"},\n        ],\n        \"review_rounds_used\": 2,\n    },\n}\nres = solution.prepare_resume(state)\nassert [s[\"id\"] for s in res[\"steps\"]] == [2, 3]\nassert res[\"steps\"][0][\"status\"] == \"pending\"\nassert res[\"review_rounds_used\"] == 2\nassert state[\"plan\"][\"steps\"][1][\"status\"] == \"in_progress\"\n"
+      },
+      {
+        "name": "running 状态也可恢复，缺省审核轮次按 0",
+        "code": "\nstate = {\"status\": \"running\", \"plan\": {\"steps\": [{\"id\": 1, \"title\": \"x\", \"status\": \"blocked\"}]}}\nres = solution.prepare_resume(state)\nassert res[\"steps\"] == [{\"id\": 1, \"title\": \"x\", \"status\": \"blocked\"}]\nassert res[\"review_rounds_used\"] == 0\n"
+      },
+      {
+        "name": "全部完成时返回空步骤列表",
+        "code": "\nstate = {\"status\": \"paused\", \"plan\": {\"steps\": [{\"id\": 1, \"title\": \"x\", \"status\": \"done\"}]}}\nres = solution.prepare_resume(state)\nassert res[\"steps\"] == []\n"
+      },
+      {
+        "name": "不可恢复的状态或空计划抛 ValueError",
+        "code": "\nbad_states = [\n    {\"status\": \"done\", \"plan\": {\"steps\": [{\"id\": 1, \"status\": \"pending\"}]}},\n    {\"status\": \"abandoned\", \"plan\": {\"steps\": [{\"id\": 1, \"status\": \"pending\"}]}},\n    {\"status\": \"paused\", \"plan\": {\"steps\": []}},\n    {\"status\": \"paused\"},\n]\nfor state in bad_states:\n    try:\n        solution.prepare_resume(state)\n    except ValueError:\n        pass\n    else:\n        raise AssertionError(f\"应当抛 ValueError: {state}\")\n"
+      }
+    ],
+    "hints": [
+      "先校验 status 与 steps 非空。",
+      "遍历 steps：done 跳过；in_progress 改为 pending。",
+      "用 dict(step) 拷贝后再改，避免修改传入的 state。"
+    ]
+  },
+  "ex-safe-path": {
+    "id": "ex-safe-path",
+    "title": "工作区路径沙箱",
+    "language": "python",
+    "prompt": "实现工作区路径沙箱 `safe_path(workspace, rel_path)`：\n\n- `workspace` 是工作区目录；`rel_path` 是模型给出的相对路径；\n- 拒绝空路径、绝对路径（`os.path.isabs`）以及带盘符的路径（如 `C:/...`、`C://...`）或 UNC 路径；\n- 把 `os.path.join(workspace, rel_path)` 用 `os.path.realpath` 规范化（展开 `..` 与符号链接）；\n- 规范化后的目标必须仍在 `os.path.realpath(workspace)` 内，用 `os.path.commonpath` 判断（注意 `/tmp/ws` 与 `/tmp/ws-evil` 不是包含关系）；\n- 合法时返回规范化后的绝对路径；非法或越界时抛 `ValueError`。\n",
+    "starter_code": "import os\nimport re\n\n\ndef safe_path(workspace, rel_path):\n    \"\"\"把 rel_path 解析到工作区内；越界/非法抛 ValueError。\"\"\"\n    # TODO\n    raise NotImplementedError\n",
+    "solution": "import os\nimport re\n\n\ndef safe_path(workspace, rel_path):\n    \"\"\"把 rel_path 解析到工作区内；越界/非法抛 ValueError。\"\"\"\n    root = os.path.realpath(str(workspace))\n    raw = str(rel_path or \"\")\n    if not raw.strip():\n        raise ValueError(\"路径为空\")\n    if os.path.isabs(raw) or re.match(r\"^[A-Za-z]:\", raw) or raw.startswith(\"\\\\\"):\n        raise ValueError(\"不允许绝对路径或盘符路径\")\n    target = os.path.realpath(os.path.join(root, raw))\n    try:\n        inside = os.path.commonpath([root, target]) == root\n    except ValueError:\n        inside = False\n    if not inside:\n        raise ValueError(\"路径越出工作区\")\n    return target\n",
+    "tests": [
+      {
+        "name": "工作区内的普通相对路径被规范化返回",
+        "code": "\nimport os\nws = os.getcwd()\npath = solution.safe_path(ws, \"a/b.txt\")\nassert path == os.path.realpath(os.path.join(ws, \"a/b.txt\"))\n"
+      },
+      {
+        "name": "中间的 .. 只要没出界就允许",
+        "code": "\nimport os\nws = os.getcwd()\npath = solution.safe_path(ws, \"sub/../ok.txt\")\nassert path == os.path.realpath(os.path.join(ws, \"ok.txt\"))\n"
+      },
+      {
+        "name": ".. 越界与绝对路径、盘符路径被拒绝",
+        "code": "\nimport os\nws = os.getcwd()\nfor bad in (\"../outside.txt\", \"a/../../outside.txt\", \"/etc/passwd\", \"C:/Windows/win.ini\"):\n    try:\n        solution.safe_path(ws, bad)\n    except ValueError:\n        pass\n    else:\n        raise AssertionError(f\"应当拒绝: {bad}\")\n"
+      },
+      {
+        "name": "前缀陷阱：兄弟目录不是工作区子目录",
+        "code": "\nimport os\nws = os.getcwd()\nname = os.path.basename(os.path.realpath(ws))\ntry:\n    solution.safe_path(ws, \"../\" + name + \"-evil/x.txt\")\nexcept ValueError:\n    pass\nelse:\n    raise AssertionError(\"兄弟目录应被拒绝\")\n"
+      },
+      {
+        "name": "空路径被拒绝",
+        "code": "\nimport os\ntry:\n    solution.safe_path(os.getcwd(), \"\")\nexcept ValueError:\n    pass\nelse:\n    raise AssertionError(\"空路径应被拒绝\")\n"
+      }
+    ],
+    "hints": [
+      "先算 root = realpath(workspace)，再校验 rel_path 是否为空/绝对/盘符。",
+      "用 realpath(join(root, rel_path)) 规范化目标。",
+      "用 os.path.commonpath([root, target]) == root 判断是否在内部。"
+    ]
+  },
+  "ex-summarize-trace": {
+    "id": "ex-summarize-trace",
+    "title": "汇总 trace 事件流",
+    "language": "python",
+    "prompt": "实现轨迹汇总 `summarize_events(events)`：\n\n事件列表元素形如 `{\"type\": \"tool_call\", \"data\": {...}}`，返回字典：\n\n- `tool_calls`：`type == \"tool_call\"` 的事件数量；\n- `steps_done`：`type == \"step_end\"` 且 `data.status == \"done\"` 的数量；\n- `success`：最后一个 `type == \"run_end\"` 事件的 `data.success`；没有 `run_end` 时为 `None`；\n- `aborted_reason`：最后一个 `type == \"run_aborted\"` 的 `data.reason`；没有时为 `\"\"`；\n- `total_tokens`：最后一个 `run_end` 的 `data.usage.total_tokens`（缺失按 0）；没有 `run_end` 时为 0。\n\n对缺失字段要容错（用 `.get`），不要修改输入列表。\n",
+    "starter_code": "def summarize_events(events):\n    \"\"\"从事件列表汇总任务状态、工具调用数、步骤数、token 用量。\"\"\"\n    # TODO\n    raise NotImplementedError\n",
+    "solution": "def summarize_events(events):\n    \"\"\"从事件列表汇总任务状态、工具调用数、步骤数、token 用量。\"\"\"\n    summary = {\n        \"tool_calls\": 0,\n        \"steps_done\": 0,\n        \"success\": None,\n        \"aborted_reason\": \"\",\n        \"total_tokens\": 0,\n    }\n    for event in events or []:\n        if not isinstance(event, dict):\n            continue\n        etype = event.get(\"type\")\n        data = event.get(\"data\") or {}\n        if etype == \"tool_call\":\n            summary[\"tool_calls\"] += 1\n        elif etype == \"step_end\":\n            if data.get(\"status\") == \"done\":\n                summary[\"steps_done\"] += 1\n        elif etype == \"run_aborted\":\n            summary[\"aborted_reason\"] = str(data.get(\"reason\", \"\") or \"\")\n        elif etype == \"run_end\":\n            summary[\"success\"] = data.get(\"success\")\n            usage = data.get(\"usage\") or {}\n            summary[\"total_tokens\"] = int(usage.get(\"total_tokens\", 0) or 0)\n    return summary\n",
+    "tests": [
+      {
+        "name": "空事件列表返回默认摘要",
+        "code": "\nres = solution.summarize_events([])\nassert res == {\"tool_calls\": 0, \"steps_done\": 0, \"success\": None, \"aborted_reason\": \"\", \"total_tokens\": 0}\n"
+      },
+      {
+        "name": "汇总工具调用、成功步骤、中止原因与失败结果",
+        "code": "\nevents = [\n    {\"type\": \"run_start\", \"data\": {\"input\": \"x\"}},\n    {\"type\": \"tool_call\", \"data\": {\"name\": \"read_file\"}},\n    {\"type\": \"tool_call\", \"data\": {\"name\": \"write_to_file\"}},\n    {\"type\": \"step_end\", \"data\": {\"step_id\": 1, \"status\": \"done\"}},\n    {\"type\": \"step_end\", \"data\": {\"step_id\": 2, \"status\": \"blocked\"}},\n    {\"type\": \"run_aborted\", \"data\": {\"reason\": \"max_tokens\"}},\n    {\"type\": \"run_end\", \"data\": {\"success\": False, \"usage\": {\"total_tokens\": 1234}}},\n]\nres = solution.summarize_events(events)\nassert res[\"tool_calls\"] == 2\nassert res[\"steps_done\"] == 1\nassert res[\"success\"] is False\nassert res[\"aborted_reason\"] == \"max_tokens\"\nassert res[\"total_tokens\"] == 1234\n"
+      },
+      {
+        "name": "成功结束且缺 usage 时 tokens 按 0",
+        "code": "\nevents = [{\"type\": \"step_end\", \"data\": {\"status\": \"done\"}},\n          {\"type\": \"run_end\", \"data\": {\"success\": True}}]\nres = solution.summarize_events(events)\nassert res[\"success\"] is True\nassert res[\"steps_done\"] == 1\nassert res[\"total_tokens\"] == 0\nassert res[\"aborted_reason\"] == \"\"\n"
+      },
+      {
+        "name": "data 缺失或事件异常也不崩溃",
+        "code": "\nevents = [{\"type\": \"tool_call\"}, {\"type\": \"run_end\"}, \"bad\", None]\nres = solution.summarize_events(events)\nassert res[\"tool_calls\"] == 1\nassert res[\"success\"] is None\nassert res[\"total_tokens\"] == 0\n"
+      }
+    ],
+    "hints": [
+      "先初始化返回字典的默认值。",
+      "遍历事件时按 type 分支处理。",
+      "run_end 的 usage 可能缺失，用 (data.get(\"usage\") or {}).get(...) 容错。"
+    ]
+  },
+  "ex-boss-runtime": {
+    "id": "ex-boss-runtime",
+    "title": "Boss：受控 Agent 运行时",
+    "language": "python",
+    "prompt": "实现受控 mini Agent 运行时 `run_guarded_agent(think, tools, approve, max_steps=4, max_tool_calls=3)`：\n\n- `think(observations)` 接收观察列表，返回：\n  - `{\"final\": \"最终回答\"}` → 成功结束；\n  - `{\"tool\": \"name\", \"args\": {...}}` → 请求调用工具。\n- `tools` 是 `name -> callable(args) -> str` 的字典；`approve(name, args)` 返回 `True/False`。\n- 每一轮把处理结果作为观察字符串追加到 `observations`。\n- **双上限**：\n  - `max_steps`：最多调用 `think` 的次数；用完仍无 `final` → `status=\"max_steps\"`；\n  - `max_tool_calls`：最多允许的工具行动次数（**每次 think 返回非 final 的行动都消耗一次配额**，包括未知工具和被拒绝的行动）。如果本次行动会让计数超过上限，立即返回 `status=\"budget\"`，不处理这次行动。\n- 单个行动的处理规则：\n  - 工具不存在：观察 `\"unknown_tool:<name>\"`；\n  - `approve` 返回 False：观察 `\"denied:<name>\"`，**不执行**工具；\n  - 工具抛异常：观察 `\"error:<异常类名>\"`，继续下一轮；\n  - 执行成功：观察 `str(返回值)`。\n- 返回 `{\"status\": \"done\"|\"max_steps\"|\"budget\", \"answer\": str, \"observations\": [...], \"tool_calls\": int}`，其中 `tool_calls` 是已消耗的行动次数。\n",
+    "starter_code": "def run_guarded_agent(think, tools, approve, max_steps=4, max_tool_calls=3):\n    \"\"\"受控 mini Agent：循环 + 审批 + 未知工具/异常分类 + 步数与行动上限。\"\"\"\n    observations = []\n    tool_calls = 0\n    # TODO\n    raise NotImplementedError\n",
+    "solution": "def run_guarded_agent(think, tools, approve, max_steps=4, max_tool_calls=3):\n    \"\"\"受控 mini Agent：循环 + 审批 + 未知工具/异常分类 + 步数与行动上限。\"\"\"\n    observations = []\n    tool_calls = 0\n    for _ in range(max(0, int(max_steps))):\n        decision = think(observations)\n        if \"final\" in decision:\n            return {\"status\": \"done\", \"answer\": str(decision[\"final\"]),\n                    \"observations\": observations, \"tool_calls\": tool_calls}\n        if tool_calls >= max_tool_calls:\n            return {\"status\": \"budget\", \"answer\": \"\",\n                    \"observations\": observations, \"tool_calls\": tool_calls}\n        tool_calls += 1\n        name = decision.get(\"tool\")\n        args = decision.get(\"args\") or {}\n        if name not in tools:\n            observations.append(f\"unknown_tool:{name}\")\n            continue\n        if not approve(name, args):\n            observations.append(f\"denied:{name}\")\n            continue\n        try:\n            observations.append(str(tools[name](args)))\n        except Exception as e:\n            observations.append(f\"error:{type(e).__name__}\")\n    return {\"status\": \"max_steps\", \"answer\": \"\",\n            \"observations\": observations, \"tool_calls\": tool_calls}\n",
+    "tests": [
+      {
+        "name": "第一次就给出最终回答",
+        "code": "\nres = solution.run_guarded_agent(\n    lambda obs: {\"final\": \"完成\"},\n    {}, lambda n, a: True)\nassert res == {\"status\": \"done\", \"answer\": \"完成\", \"observations\": [], \"tool_calls\": 0}\n"
+      },
+      {
+        "name": "审批通过后执行工具并把结果写回观察",
+        "code": "\napproved = []\ndef think(obs):\n    if not obs:\n        return {\"tool\": \"add\", \"args\": {\"x\": 2, \"y\": 3}}\n    return {\"final\": \"答案是\" + obs[-1]}\nres = solution.run_guarded_agent(\n    think,\n    {\"add\": lambda a: a[\"x\"] + a[\"y\"]},\n    lambda n, a: approved.append((n, a)) or True,\n)\nassert res[\"status\"] == \"done\"\nassert res[\"answer\"] == \"答案是5\"\nassert res[\"observations\"] == [\"5\"]\nassert res[\"tool_calls\"] == 1\nassert approved == [(\"add\", {\"x\": 2, \"y\": 3})]\n"
+      },
+      {
+        "name": "审批拒绝时不执行工具并记录 denied",
+        "code": "\ncalls = []\ndef think(obs):\n    if not obs:\n        return {\"tool\": \"write\", \"args\": {\"text\": \"x\"}}\n    return {\"final\": \"好\"}\nres = solution.run_guarded_agent(\n    think,\n    {\"write\": lambda a: calls.append(a) or \"written\"},\n    lambda n, a: False,\n)\nassert calls == []\nassert res[\"status\"] == \"done\"\nassert res[\"observations\"] == [\"denied:write\"]\nassert res[\"tool_calls\"] == 1\n"
+      },
+      {
+        "name": "未知工具与工具异常都变成观察，不中断循环",
+        "code": "\ndef think(obs):\n    if len(obs) == 0:\n        return {\"tool\": \"nope\", \"args\": {}}\n    if len(obs) == 1:\n        return {\"tool\": \"boom\", \"args\": {}}\n    return {\"final\": \"我还在\"}\ndef bomb(args):\n    raise ValueError(\"炸了\")\nres = solution.run_guarded_agent(think, {\"boom\": bomb}, lambda n, a: True)\nassert res[\"status\"] == \"done\"\nassert res[\"answer\"] == \"我还在\"\nassert res[\"observations\"] == [\"unknown_tool:nope\", \"error:ValueError\"]\nassert res[\"tool_calls\"] == 2\n"
+      },
+      {
+        "name": "达到 max_steps 停止",
+        "code": "\nseen = []\ndef think(obs):\n    seen.append(len(obs))\n    return {\"tool\": \"ping\", \"args\": {}}\nres = solution.run_guarded_agent(think, {\"ping\": lambda a: \"pong\"},\n                                 lambda n, a: True, max_steps=2, max_tool_calls=5)\nassert res[\"status\"] == \"max_steps\"\nassert res[\"answer\"] == \"\"\nassert res[\"observations\"] == [\"pong\", \"pong\"]\nassert res[\"tool_calls\"] == 2\nassert seen == [0, 1]\n"
+      },
+      {
+        "name": "超过 max_tool_calls 时以 budget 结束且不再执行",
+        "code": "\nexecuted = []\ndef think(obs):\n    return {\"tool\": \"ping\", \"args\": {}}\nres = solution.run_guarded_agent(\n    think,\n    {\"ping\": lambda a: executed.append(1) or \"pong\"},\n    lambda n, a: True, max_steps=5, max_tool_calls=1)\nassert res[\"status\"] == \"budget\"\nassert res[\"answer\"] == \"\"\nassert res[\"observations\"] == [\"pong\"]\nassert res[\"tool_calls\"] == 1\nassert executed == [1]\n"
+      },
+      {
+        "name": "max_tool_calls=0 时第一个行动就被预算拦下",
+        "code": "\nexecuted = []\nres = solution.run_guarded_agent(\n    lambda obs: {\"tool\": \"ping\", \"args\": {}},\n    {\"ping\": lambda a: executed.append(1) or \"pong\"},\n    lambda n, a: True, max_steps=3, max_tool_calls=0)\nassert res[\"status\"] == \"budget\"\nassert res[\"tool_calls\"] == 0\nassert res[\"observations\"] == []\nassert executed == []\n"
+      }
+    ],
+    "hints": [
+      "先判断 final，再检查 tool_calls 配额（>= max_tool_calls 就返回 budget）。",
+      "配额在真正处理行动前 +1，未知工具/被拒绝/异常都要算一次行动。",
+      "工具调用用 try/except Exception，观察里只放异常类名。"
+    ]
+  }
+}

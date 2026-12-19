@@ -3,22 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>lank 学习中心 · 搭一个 Agent，并看懂它</title>
+  <title>lank 学习中心 · Agent 工程闯关路线</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='2' fill='%231a1510'/%3E%3Ctext x='16' y='22' font-family='Songti SC, SimSun, serif' font-size='18' font-weight='700' text-anchor='middle' fill='%23faf8f5'%3E%E5%A2%A8%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body data-view="overview">
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="#/overview" aria-label="lank 学习中心">
+      <a class="brand" href="#/learn" aria-label="lank 学习中心">
         <span class="brand-name">lank</span>
         <span class="brand-sub">学习中心</span>
       </a>
 
       <nav class="nav" id="nav" aria-label="主导航">
-        <a href="#/overview" data-nav="overview">学习总览</a>
+        <a href="#/learn" data-nav="learn">闯关路线</a>
         <a href="#/concepts" data-nav="concepts">概念卡</a>
-        <a href="#/quiz" data-nav="quiz">八股自测</a>
+        <a href="#/quiz" data-nav="quiz">八股题库</a>
         <a href="#/runs" data-nav="runs">任务轨迹</a>
         <a href="#/memory" data-nav="memory">记忆解释</a>
         <a href="#/eval" data-nav="eval">评测报告</a>
@@ -39,7 +39,7 @@
   <footer class="site-footer">
     <div class="footer-inner">
       <div class="footer-top">
-        <a class="footer-brand" href="#/overview">lank · 学习中心</a>
+        <a class="footer-brand" href="#/learn">lank · 闯关学习中心</a>
         <span class="footer-meta" id="footerMeta"></span>
       </div>
       <p class="footer-sub">一个从零手写的 ReAct Agent —— 读机制、看源码、回放轨迹、练习八股，把项目讲成一段经得起追问的经历。</p>
@@ -48,6 +48,7 @@
 
   <div id="modalRoot"></div>
   <div id="toastRoot" class="toast-root" aria-live="polite"></div>
+  <script src="/diagrams.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

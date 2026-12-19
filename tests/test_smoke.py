@@ -4006,6 +4006,92 @@ class TestResilienceAndIdempotency(unittest.TestCase):
         self.assertGreaterEqual(tool_idempotency_cache_size(), 1)
 
 
+class TestCourse(unittest.TestCase):
+    """闯关学习路线：课程数据完整性、关卡详情、代码练习执行器"""
+
+    def test_curriculum_integrity_and_quiz_coverage(self):
+        from lank import course as c
+        data = c.load_curriculum()
+        summary = c.load_course_summary()
+        self.assertEqual(summary["stats"]["levels"], 14)
+        self.assertEqual(summary["stats"]["chapters"], 6)
+        self.assertEqual(summary["stats"]["exercises"], 9)
+        self.assertEqual(summary["stats"]["total_xp"], sum(l["xp"] for l in summary["levels"]))
+        self.assertEqual(summary["stats"]["questions"], 59)
+        self.assertEqual(len(summary["ranks"]), 5)
+        self.assertEqual([ch["no"] for ch in data["chapters"]],
+                         ["第一章", "第二章", "第三章", "第四章", "第五章", "终章"])
+        used = []
+        for i, lv in enumerate(data["levels"], 1):
+            self.assertEqual(lv["order"], i)
+            self.assertTrue(lv["lesson_markdown"].strip())
+            self.assertIn(lv["diagram"], c.DIAGRAM_TYPES)
+            self.assertTrue(lv["quiz_ids"])
+            used.extend(lv["quiz_ids"])
+            if lv["exercise"]:
+                ex = data["_exercises"][lv["exercise"]]
+                self.assertTrue(ex["solution"].strip())
+                self.assertTrue(ex["tests"])
+                self.assertTrue(ex["starter_code"].strip())
+                self.assertTrue(ex["prompt"].strip())
+        bank = c.load_quiz_bank()
+        self.assertEqual(set(used), set(bank.keys()))
+        self.assertEqual(len(set(used)), 59)
+        chapter_levels = [lid for ch in summary["chapters"] for lid in ch["level_ids"]]
+        self.assertEqual(chapter_levels, [lv["id"] for lv in summary["levels"]])
+
+    def test_level_detail_and_solution_endpoints(self):
+        from lank.web_server import WebApp, ApiError
+        app = WebApp()
+        lv = app.api_course_level("04-tool-calling")
+        self.assertEqual(lv["exercise"]["id"], "ex-validate-args")
+        self.assertNotIn("solution", lv["exercise"])
+        self.assertNotIn("tests", lv["exercise"])
+        self.assertTrue(lv["exercise"]["test_names"])
+        self.assertEqual(lv["concept"]["slug"], "tool-calling")
+        self.assertTrue(lv["concept"]["title"])
+        self.assertTrue(lv["interview_tip"])
+        self.assertTrue(lv["lank_refs"])
+        self.assertTrue(lv["sources"])
+        self.assertTrue(lv["quiz"][0]["groupTitle"])
+        self.assertTrue(lv["quiz"][0]["answer"])
+        self.assertEqual(lv["prev_id"], "03-plan-act-review")
+        self.assertEqual(lv["next_id"], "05-context-engineering")
+        sol = app.api_exercise_solution("ex-trim-history")
+        self.assertIn("def trim_history", sol["solution"])
+        with self.assertRaises(ApiError) as ctx:
+            app.api_course_level("missing")
+        self.assertEqual(ctx.exception.status, 404)
+        with self.assertRaises(ApiError) as ctx:
+            app.api_exercise_solution("missing")
+        self.assertEqual(ctx.exception.status, 404)
+
+    def test_exercise_runner(self):
+        from lank import course as c
+        exs = c.load_exercises()
+        for eid, ex in exs.items():
+            res = c.run_exercise(eid, ex["solution"])
+            self.assertTrue(res["passed"], eid + ": " + str([r for r in res["results"] if not r["ok"]]))
+            self.assertEqual(len(res["results"]), res["expected_tests"])
+        wrong = c.run_exercise("ex-react-loop", "def run_agent(think, act, max_steps=5):" + chr(10) + "    return {}")
+        self.assertFalse(wrong["passed"])
+        self.assertTrue(any(not r["ok"] for r in wrong["results"]))
+        syntax = c.run_exercise("ex-react-loop", "def broken(:")
+        self.assertFalse(syntax["passed"])
+        self.assertIn("代码运行失败", syntax["error"])
+        policy = c.run_exercise("ex-react-loop", "import subprocess" + chr(10) + exs["ex-react-loop"]["starter_code"])
+        self.assertFalse(policy["passed"])
+        self.assertIn("不允许", policy["error"])
+        empty = c.run_exercise("ex-react-loop", "  ")
+        self.assertFalse(empty["passed"])
+        self.assertIn("不能为空", empty["error"])
+        timeout = c.run_exercise("ex-react-loop", "while True:" + chr(10) + "    pass" + chr(10), timeout=0.7)
+        self.assertFalse(timeout["passed"])
+        self.assertIn("超时", timeout["error"])
+        with self.assertRaises(KeyError):
+            c.run_exercise("no-such-exercise", "x = 1")
+
+
 class TestWeb(unittest.TestCase):
     """交互式学习网页后端（纯标准库）：内容/源码片段/轨迹/发起任务/记忆解释/评测报告"""
 
@@ -4062,6 +4148,53 @@ class TestWeb(unittest.TestCase):
         code = err.code
         err.close()
         return code, json.loads(raw.decode("utf-8"))
+
+    def test_web_course_endpoints(self):
+        status, data = self._get_json("/api/course")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["stats"]["levels"], 14)
+        self.assertEqual(len(data["chapters"]), 6)
+        self.assertIn("project", data)
+
+        status, lv = self._get_json("/api/course/levels/01-what-is-agent")
+        self.assertEqual(status, 200)
+        self.assertEqual([q["id"] for q in lv["quiz"]], ["qf-001", "qf-002", "qf-005"])
+        self.assertIsNone(lv["exercise"])
+        self.assertTrue(lv["lesson_markdown"])
+        self.assertEqual(lv["diagram"], "workflow-vs-agent")
+        self.assertEqual(lv["next_id"], "02-react-loop")
+
+        status, boss = self._get_json("/api/course/levels/14-boss")
+        self.assertEqual(boss["exercise"]["id"], "ex-boss-runtime")
+        self.assertNotIn("solution", boss["exercise"])
+        self.assertNotIn("tests", boss["exercise"])
+
+        code, _err = self._request_error("/api/course/levels/not-a-level")
+        self.assertEqual(code, 404)
+
+        status, sol = self._get_json("/api/exercises/ex-chunk-text/solution")
+        self.assertIn("def chunk_text", sol["solution"])
+
+        from urllib.request import Request, urlopen
+        from lank import course as course_mod
+        code_solution = course_mod.load_exercises()["ex-chunk-text"]["solution"]
+        body = json.dumps({"exercise_id": "ex-chunk-text", "code": code_solution}).encode("utf-8")
+        req = Request(self.base + "/api/code/run", data=body, method="POST",
+                      headers={"Content-Type": "application/json"})
+        with urlopen(req, timeout=15) as resp:
+            res = json.loads(resp.read().decode("utf-8"))
+        self.assertTrue(res["passed"], res)
+        self.assertEqual(len(res["results"]), res["expected_tests"])
+
+        code, _err = self._request_error("/api/code/run", method="POST",
+                                         body={"exercise_id": "", "code": "x = 1"})
+        self.assertEqual(code, 400)
+        code, _err = self._request_error("/api/code/run", method="POST",
+                                         body={"exercise_id": "nope", "code": "x = 1"})
+        self.assertEqual(code, 404)
+        code, _err = self._request_error("/api/code/run", method="POST",
+                                         body={"exercise_id": "ex-chunk-text", "code": None})
+        self.assertEqual(code, 400)
 
     def test_web_content_and_static(self):
         status, ctype, raw = self._get("/")

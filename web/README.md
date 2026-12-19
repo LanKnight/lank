@@ -12,7 +12,8 @@
 |------|------|
 | `index.html` | 页面骨架：sticky 顶栏（品牌 + 七页导航 + GitHub/v0.3.0）、`#view` 主容器、页脚、弹窗/Toast 挂载点 |
 | `styles.css` | 纸墨风格样式（设计变量、导航、卡片、Markdown、题库、轨迹时间轴、记忆面板、评测报告、代码弹窗、响应式） |
-| `app.js` | 单页应用逻辑：hash 路由、轻量安全 Markdown 渲染、七个视图、源码弹窗、八股进度（localStorage）、轨迹轮询、Toast |
+| `diagrams.js` | 14 个课程结构可视化（SVG / HTML）：ReAct 循环、三阶段状态机、工具循环、上下文预算、记忆分层、RAG 流水线、预算恢复、安全防线、API 韧性、评测闭环、协议地图、框架对照、全栈蓝图；支持步骤高亮与自动播放 |
+| `app.js` | 单页应用逻辑：hash 路由、轻量安全 Markdown 渲染（含表格）、闯关地图与关卡页、代码编辑器与测试结果、14 图交互（步骤/播放）、源码弹窗、八股进度（localStorage）、轨迹轮询、Toast |
 
 ## 设计语言（对齐 lankhub）
 
@@ -38,7 +39,8 @@
 
 | 路由 | 视图函数 | 内容 |
 |------|----------|------|
-| `#/overview` | `viewOverview` | 首屏（标题/简介/印章）、统计条、五阶段学习路径、使用说明、常用命令（可复制） |
+| `#/learn` | `viewLearn` → `renderCourseMap` | **闯关路线（首页）**：段位/XP/进度条、继续闯关 CTA、预览全部关卡与重置进度、6 章 14 关路径图（锁定/可挑战/已通关） |
+| `#/learn/<levelId>` | `viewLevelPage` → `renderLevelView` | **关卡页**：通关条件侧栏（八股 x/y、代码实战、完成按钮）、本关讲义（目标 + Markdown）、结构可视化（点步骤/播放）、八股试炼、代码实战（编辑器 + 运行测试 + 参考实现）、面试提示与源码/来源延伸 |
 | `#/concepts`、`#/concepts/<slug>` | `viewConcepts` | 概念卡网格 / 概念卡正文（Markdown 渲染 + 关联源码弹窗 + 上一篇/下一篇） |
 | `#/quiz` | `viewQuiz` | 59 题八股自测：概念过滤、状态筛选（全部/未作答/需复习/已掌握）、展开答案与得分点/源码/来源、本机进度 |
 | `#/runs`、`#/runs/<id>` | `viewRuns` | 发起实验任务（独立工作目录、自动确认、轮询刷新）、历史 run 列表、事件时间轴（过滤、展开原始 JSON） |
@@ -55,14 +57,17 @@
 - `GET /api/runs?limit=`、`/api/runs/<id>`；`POST /api/runs/start`（后台单任务、隔离工作目录 `~/.lank/web_workspaces/<run_id>/`）
 - `GET /api/memory/explain?q=&top_k=`
 - `GET /api/eval/reports`
+- `GET /api/course`、`GET /api/course/levels/<id>`、`GET /api/exercises/<id>/solution`、`POST /api/code/run`（本地隔离目录运行代码练习并逐条执行隐藏测试；禁文件/网络/进程/动态执行调用，超时默认 6 秒）
+
+> 进度与草稿：闯关进度 `lank.course.progress.v1`（`{levels, code, previewAll}`）、代码草稿 `lank.course.drafts.v1`、八股掌握度 `lank.quiz.progress.v1`，均只保存在浏览器 localStorage；关卡「完成本关」需八股全部标记我会了且代码测试通过。
 
 ## 合并到 lankhub 的映射建议（后续由你手动完成）
 
 lankhub 技术栈：Next.js 16（App Router）+ React 19 + TypeScript + Tailwind 4 + `@tailwindcss/typography` + lucide-react + Prisma 7 / SQLite + Auth.js v5。
 
 1. **路由与入口**：新增 `/learn` 路由组（`src/app/learn/page.tsx`、`concepts/[slug]/page.tsx`、`quiz/page.tsx`、`runs/page.tsx` 等），或合并为带 Tab 的单页；导航项加入 `Navbar.tsx` 的 `navLinks`。
-2. **组件拆分**：`PageHead`、`ConceptCard`、`ConceptArticle`（复用 lankhub 的 prose 排版/目录）、`QuizCard`、`RunTimeline`、`MemoryPanel`、`EvalReport`、`CareerArticle`、`CodeModal`、`Toast`（可复用 lankhub 已有 `ToastProvider` 与 `CopyButton`）。
+2. **组件拆分**：`QuestMap` / `ChapterPath` / `LevelCard` / `LevelPage`（讲义 + 目标）、`DiagramViewer`（按 `level.diagram` 渲染 14 个图，可把 diagrams.js 迁为客户端组件或预渲染为 SVG）、`CodePlayground`（编辑器 + `POST /api/learn/exercises/[id]/run` + 测试结果）、`RequirementCard`、`ConceptCard`、`ConceptArticle`（复用 lankhub 的 prose 排版/目录）、`QuizCard`、`RunTimeline`、`MemoryPanel`、`EvalReport`、`CareerArticle`、`CodeModal`、`Toast`（可复用 lankhub 已有 `ToastProvider` 与 `CopyButton`）。
 3. **样式**：`styles.css` 的 CSS 变量与 lankhub `globals.css` 中的 `--bg-primary / --text-primary / --text-secondary / --border-color` 同名，可直接复用；Tailwind 对照：卡片 `bg-white border border-gray-200 shadow-sm hover:border-gray-400 hover:shadow-md`，主按钮 `bg-gray-900 text-white rounded-lg hover:bg-gray-700`，标签 `rounded-full bg-gray-100 text-gray-600 text-xs`，代码块 `bg-[#1a1510] border-[#2a241e] text-[#f2efe8]`，正文 `prose prose-gray` / 宋体栈。
-4. **数据层**：内容（`content/`）可直接打包为服务端模块/JSON 读取，或导入 Prisma；轨迹与评测报告读取 `~/.lank/runs`、`~/.lank/evals` 或由 lank 提供本地 sidecar/SSE 服务；八股进度从 `localStorage` 改为按用户存 Prisma。
+4. **数据层**：内容（`content/`，含 `course/curriculum.json` 与 `lessons/`）可直接打包为服务端模块/JSON 读取，或导入 Prisma（课程关卡 / 题目 / 用户进度与错题）；轨迹与评测报告读取 `~/.lank/runs`、`~/.lank/evals` 或由 lank 提供本地 sidecar/SSE 服务；闯关进度、八股掌握度与代码草稿从 `localStorage` 改为按用户存 Prisma；代码练习需要服务端执行沙箱（独立容器/进程）与题目版本化。
 5. **实验任务**：原型为本机 `AutoInteraction` + 独立工作目录；上线需任务队列/并发限制、API Key 托管、容器/沙箱隔离与鉴权。
 6. **本次约束**：`D:\aboutWork\assignment\lankhub` 全程只读，无任何改动。

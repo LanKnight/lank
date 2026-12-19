@@ -1,0 +1,588 @@
+{
+  "version": "1.0",
+  "title": "Agent 工程闯关路线",
+  "subtitle": "一条龙学完：看懂机制 → 结构可视化 → 八股试炼 → 写代码过关",
+  "intro": "把 lank 的源码、收集的学习资料和 59 道八股整理成 6 章 14 关。按顺序闯关，每关先读讲义、看结构图、答八股，再写代码并通过自动测试，才能解锁下一关。",
+  "ranks": [
+    {
+      "min_xp": 0,
+      "title": "初入墨境",
+      "desc": "刚推开 Agent 的大门"
+    },
+    {
+      "min_xp": 250,
+      "title": "略窥门径",
+      "desc": "已经能写出会停的循环与安全工具层"
+    },
+    {
+      "min_xp": 500,
+      "title": "登堂入室",
+      "desc": "记忆、RAG、预算与安全都有章法"
+    },
+    {
+      "min_xp": 800,
+      "title": "融会贯通",
+      "desc": "评测、协议与框架选型能讲明白"
+    },
+    {
+      "min_xp": 1040,
+      "title": "独当一面",
+      "desc": "能把项目讲成一段经得起追问的经历"
+    }
+  ],
+  "chapters": [
+    {
+      "id": "ch1",
+      "no": "第一章",
+      "title": "Agent 的骨架",
+      "subtitle": "先看懂它怎么转起来",
+      "desc": "从「谁决定下一步」开始，手写一个会停下来的 ReAct 循环，再把规划、执行、审核串成状态机。"
+    },
+    {
+      "id": "ch2",
+      "no": "第二章",
+      "title": "工具与上下文",
+      "subtitle": "工具是手脚，上下文是工作台",
+      "desc": "Function Calling 怎么落地、工具怎么不闯祸；上下文里该放什么、怎么裁剪与省 token。"
+    },
+    {
+      "id": "ch3",
+      "no": "第三章",
+      "title": "记忆与 RAG",
+      "subtitle": "让它记得住，也查得到",
+      "desc": "四层记忆与加权可解释检索；RAG 的切块、检索、引用、拒答与自动评测。"
+    },
+    {
+      "id": "ch4",
+      "no": "第四章",
+      "title": "可靠、安全与 API 工程",
+      "subtitle": "从能跑到敢用",
+      "desc": "预算刹车、断点恢复、幂等与容错；三层安全防线；模型 API 的重试、降级、熔断与限流。"
+    },
+    {
+      "id": "ch5",
+      "no": "第五章",
+      "title": "评测、协议与框架",
+      "subtitle": "从能用到能讲清楚",
+      "desc": "trace 与任务级评测；MCP / Subagent / Skill 的边界；手写与主流框架的取舍与映射。"
+    },
+    {
+      "id": "ch6",
+      "no": "终章",
+      "title": "Boss 挑战",
+      "subtitle": "把零件装成一台可交付的 Agent",
+      "desc": "综合代码实战 + 面试串讲：把机制、取舍与证据连成一条线。"
+    }
+  ],
+  "levels": [
+    {
+      "id": "01-what-is-agent",
+      "chapter": "ch1",
+      "title": "什么是 Agent：从「会想」到「会做」",
+      "subtitle": "LLM 是大脑，但还缺控制循环、工具与记忆",
+      "xp": 60,
+      "duration": "约 12 分钟",
+      "goals": [
+        "说清 Agent 的四大组成与各自职责",
+        "用「谁决定下一步」区分 Workflow 与 Agent",
+        "判断什么任务不该 Agent 化"
+      ],
+      "diagram": "workflow-vs-agent",
+      "concept": "agent-basics",
+      "quiz_ids": [
+        "qf-001",
+        "qf-002",
+        "qf-005"
+      ],
+      "exercise": null,
+      "lank_refs": [
+        "lank/agent/loop.py",
+        "lank/agent/prompts.py",
+        "lank/agent/types.py"
+      ],
+      "sources": [
+        "yupi-ai-route",
+        "anthropic-building-effective-agents",
+        "hello-agents"
+      ],
+      "interview_tip": "面试先别背定义：先用「谁决定下一步」区分 Workflow 与 Agent，再补四大组成和不该用 Agent 的场景。",
+      "order": 1,
+      "lesson": "lessons/01-what-is-agent.md"
+    },
+    {
+      "id": "02-react-loop",
+      "chapter": "ch1",
+      "title": "手写 ReAct 循环：想一步、做一步、看结果",
+      "subtitle": "把 Think → Act → Observe 写成真正会停的循环",
+      "xp": 80,
+      "duration": "约 20 分钟",
+      "goals": [
+        "画出 ReAct 的三拍并说明观察回填",
+        "说清 ReAct 与 Plan-and-Execute / CoT / ToT 的区别",
+        "写出带最大步数与终止条件的循环"
+      ],
+      "diagram": "react-loop",
+      "concept": "react-planning",
+      "quiz_ids": [
+        "qf-003",
+        "qf-004",
+        "qf-008"
+      ],
+      "exercise": "ex-react-loop",
+      "lank_refs": [
+        "lank/ai_client.py",
+        "lank/agent/loop.py",
+        "lank/agent/prompts.py"
+      ],
+      "sources": [
+        "anthropic-building-effective-agents",
+        "hello-agents",
+        "hf-agents-course"
+      ],
+      "interview_tip": "ReAct 的关键不是「边想边做」，而是把观察写回上下文、在终止条件处停下来。",
+      "order": 2,
+      "lesson": "lessons/02-react-loop.md"
+    },
+    {
+      "id": "03-plan-act-review",
+      "chapter": "ch1",
+      "title": "规划与状态机：先定验收标准，再动手",
+      "subtitle": "PLAN → ACT → REVIEW，审核不过就定向补步",
+      "xp": 80,
+      "duration": "约 18 分钟",
+      "goals": [
+        "解释三阶段状态机及各自输入输出",
+        "说明验收标准前置与审核迭代/无进展早停",
+        "说出 Reflection 什么时候有效、什么时候有害，以及 HITL 的四个位置"
+      ],
+      "diagram": "state-machine",
+      "concept": "react-planning",
+      "quiz_ids": [
+        "qf-006",
+        "qf-007",
+        "qf-009",
+        "qf-010"
+      ],
+      "exercise": null,
+      "lank_refs": [
+        "lank/agent/loop.py",
+        "lank/agent/planner.py",
+        "lank/agent/reviewer.py",
+        "lank/agent/interaction.py"
+      ],
+      "sources": [
+        "yupi-ai-route",
+        "anthropic-building-effective-agents",
+        "hello-agents"
+      ],
+      "interview_tip": "能说清「验收标准前置」与「无进展早停」，比背 Reflection 定义更加分。",
+      "order": 3,
+      "lesson": "lessons/03-plan-act-review.md"
+    },
+    {
+      "id": "04-tool-calling",
+      "chapter": "ch2",
+      "title": "工具调用：让模型的手脚安全落地",
+      "subtitle": "Function Calling 流程、schema 校验、确认门与容错元数据",
+      "xp": 80,
+      "duration": "约 20 分钟",
+      "goals": [
+        "复述一次完整 Function Calling 往返的消息顺序",
+        "写出清晰不易选错的工具描述与参数 schema",
+        "设计 fail-closed 审批、结构化错误与有边界的重试"
+      ],
+      "diagram": "tool-loop",
+      "concept": "tool-calling",
+      "quiz_ids": [
+        "qt-001",
+        "qt-002",
+        "qt-005",
+        "qt-011",
+        "qt-012"
+      ],
+      "exercise": "ex-validate-args",
+      "lank_refs": [
+        "lank/tools/__init__.py",
+        "lank/tools/errors.py",
+        "lank/ai_client.py",
+        "lank/tools/cmd_exec.py"
+      ],
+      "sources": [
+        "yupi-ai-route",
+        "hello-agents",
+        "ms-agents-beginners"
+      ],
+      "interview_tip": "讲工具别只说「注册函数」：schema、校验、审批、错误分类、重试边界一个都别漏。",
+      "order": 4,
+      "lesson": "lessons/04-tool-calling.md"
+    },
+    {
+      "id": "05-context-engineering",
+      "chapter": "ch2",
+      "title": "上下文工程：工作台上只放当下要用的",
+      "subtitle": "上下文五件套、污染与腐烂、裁剪与预算",
+      "xp": 80,
+      "duration": "约 18 分钟",
+      "goals": [
+        "说出上下文的五个组成部分",
+        "解释上下文污染与上下文腐烂",
+        "掌握按阶段裁剪工具、终结型收尾、历史/输出裁剪与预算护栏"
+      ],
+      "diagram": "context-budget",
+      "concept": "context-engineering",
+      "quiz_ids": [
+        "qt-003",
+        "qt-004",
+        "qt-007",
+        "qt-008",
+        "qt-009",
+        "qe-005",
+        "qe-006"
+      ],
+      "exercise": "ex-trim-history",
+      "lank_refs": [
+        "lank/agent/toolset.py",
+        "lank/ai_client.py",
+        "lank/agent/planner.py",
+        "lank/agent/trace.py"
+      ],
+      "sources": [
+        "anthropic-context-engineering",
+        "yupi-ai-route",
+        "ms-agents-beginners"
+      ],
+      "interview_tip": "上下文工程一句话：在正确的时刻，把正确且最少的信息放进窗口；省下的 token 要能用数据证明。",
+      "order": 5,
+      "lesson": "lessons/05-context-engineering.md"
+    },
+    {
+      "id": "06-memory",
+      "chapter": "ch3",
+      "title": "记忆系统：记住该记的，召回该召回的",
+      "subtitle": "四层记忆、加权检索打分、注入上限与可解释性",
+      "xp": 80,
+      "duration": "约 18 分钟",
+      "goals": [
+        "区分工作/情景/语义/程序性四层记忆",
+        "解释相关性×新鲜度×重要性加权与关键词/向量/混合检索取舍",
+        "说明为什么注入要有上限，以及显式事实为何不能只靠向量"
+      ],
+      "diagram": "memory-layers",
+      "concept": "memory",
+      "quiz_ids": [
+        "qm-001",
+        "qm-002",
+        "qm-003",
+        "qm-004",
+        "qm-005"
+      ],
+      "exercise": "ex-score-memory",
+      "lank_refs": [
+        "lank/memory/store.py",
+        "lank/memory/retriever.py",
+        "lank/memory/summarizer.py",
+        "lank/memory/vector.py"
+      ],
+      "sources": [
+        "hello-agents",
+        "yupi-ai-route",
+        "anthropic-context-engineering"
+      ],
+      "interview_tip": "记忆题的高分点：写入、检索、更新、遗忘四件事 + 为什么每条召回都能解释。",
+      "order": 6,
+      "lesson": "lessons/06-memory.md"
+    },
+    {
+      "id": "07-rag",
+      "chapter": "ch3",
+      "title": "RAG 知识库：先查证据，再回答",
+      "subtitle": "切块、检索、引用、拒答与自动评测",
+      "xp": 80,
+      "duration": "约 20 分钟",
+      "goals": [
+        "画出离线入库与在线检索两阶段流程",
+        "权衡块大小与 overlap、关键词/向量/混合检索",
+        "用 Hit@k / Recall / MRR / NDCG 等指标定位「没召回」还是「生成错」"
+      ],
+      "diagram": "rag-pipeline",
+      "concept": "rag",
+      "quiz_ids": [
+        "qr-001",
+        "qr-002",
+        "qr-003",
+        "qr-004"
+      ],
+      "exercise": "ex-chunk-text",
+      "lank_refs": [
+        "lank/kb.py",
+        "lank/kb_eval.py",
+        "lank/tools/kb_tools.py",
+        "lank/kb_cli.py"
+      ],
+      "sources": [
+        "yupi-ai-route",
+        "hello-agents",
+        "ms-agents-beginners"
+      ],
+      "interview_tip": "别只说「接向量库」：切块、检索、引用、拒答，以及检索侧与生成侧分开评估，才是工程答案。",
+      "order": 7,
+      "lesson": "lessons/07-rag.md"
+    },
+    {
+      "id": "08-budget-recovery",
+      "chapter": "ch4",
+      "title": "预算、中止与断点恢复",
+      "subtitle": "给长任务装上刹车和存档点",
+      "xp": 80,
+      "duration": "约 18 分钟",
+      "goals": [
+        "说清 token/时间预算的拦截点与干净中止行为",
+        "解释 checkpoint 与 resume 的接续语义",
+        "理解幂等、写操作不自动重试与错误分类/退避"
+      ],
+      "diagram": "budget-recovery",
+      "concept": "reliability-security",
+      "quiz_ids": [
+        "qm-006",
+        "qm-007",
+        "qm-008",
+        "qm-009",
+        "qapi-006"
+      ],
+      "exercise": "ex-prepare-resume",
+      "lank_refs": [
+        "lank/agent/budget.py",
+        "lank/agent/checkpoint.py",
+        "lank/resume_cli.py",
+        "lank/agent/loop.py"
+      ],
+      "sources": [
+        "yupi-ai-route",
+        "hello-agents",
+        "ms-agents-beginners"
+      ],
+      "interview_tip": "长任务三件套：预算护栏、checkpoint、幂等；说清「中止不是清空，而是存档」。",
+      "order": 8,
+      "lesson": "lessons/08-budget-recovery.md"
+    },
+    {
+      "id": "09-security",
+      "chapter": "ch4",
+      "title": "安全防线：审批、沙箱与注入防护",
+      "subtitle": "模型会犯错，也会被骗：默认拒绝，逐层兜底",
+      "xp": 80,
+      "duration": "约 18 分钟",
+      "goals": [
+        "区分直接/间接提示词注入并说出防范层次",
+        "解释确认门 fail-closed 与命令白名单的元字符校验",
+        "实现规范化路径判断的工作区沙箱"
+      ],
+      "diagram": "security-layers",
+      "concept": "reliability-security",
+      "quiz_ids": [
+        "qt-006",
+        "qt-010",
+        "qm-010"
+      ],
+      "exercise": "ex-safe-path",
+      "lank_refs": [
+        "lank/tools/file_ops.py",
+        "lank/tools/__init__.py",
+        "lank/agent/untrusted.py",
+        "lank/agent/interaction.py"
+      ],
+      "sources": [
+        "ms-agents-beginners",
+        "yupi-ai-route",
+        "hello-agents"
+      ],
+      "interview_tip": "安全题按「模型 → 工具 → 外部内容」三层答，并主动说明 shell 级隔离需要 OS/容器兜底。",
+      "order": 9,
+      "lesson": "lessons/09-security.md"
+    },
+    {
+      "id": "10-api-engineering",
+      "chapter": "ch4",
+      "title": "API 工程：让模型调用稳定、省钱、可观测",
+      "subtitle": "结构化输出、缓存命中、重试降级、熔断限流与配额",
+      "xp": 80,
+      "duration": "约 18 分钟",
+      "goals": [
+        "说出结构化输出的降级链与校验步骤",
+        "正确分类可重试/可降级/直接失败的错误",
+        "解释熔断三态、限流配额与 Prompt Caching 的收益统计"
+      ],
+      "diagram": "api-resilience",
+      "concept": "api-engineering",
+      "quiz_ids": [
+        "qapi-001",
+        "qapi-002",
+        "qapi-003",
+        "qapi-004",
+        "qapi-005"
+      ],
+      "exercise": null,
+      "lank_refs": [
+        "lank/ai_client.py",
+        "lank/resilience.py",
+        "lank/utils.py"
+      ],
+      "sources": [
+        "yupi-ai-route",
+        "anthropic-context-engineering",
+        "langchain-academy"
+      ],
+      "interview_tip": "记牢：401 不重试也不降级；429/5xx 退避重试；熔断按模型维度，日配额看当日累计 token。",
+      "order": 10,
+      "lesson": "lessons/10-api-engineering.md"
+    },
+    {
+      "id": "11-trace-eval",
+      "chapter": "ch5",
+      "title": "可观测与评测：让每一步可回放、可比较",
+      "subtitle": "trace 事件流、断言评测、成本对比与 LLM-as-Judge 边界",
+      "xp": 80,
+      "duration": "约 18 分钟",
+      "goals": [
+        "说清 trace 与 logging 的区别及关键事件",
+        "设计固定任务集 + 自动断言的评测流程",
+        "知道 LLM-as-Judge 的偏差与缓解方式，以及 Harness 的职责"
+      ],
+      "diagram": "eval-loop",
+      "concept": "evaluation-observability",
+      "quiz_ids": [
+        "qe-001",
+        "qe-002",
+        "qe-003",
+        "qe-004",
+        "qe-010"
+      ],
+      "exercise": "ex-summarize-trace",
+      "lank_refs": [
+        "lank/agent/trace.py",
+        "lank/eval_runner.py",
+        "lank/eval_cli.py",
+        "lank/runs_cli.py"
+      ],
+      "sources": [
+        "yupi-ai-route",
+        "hello-agents",
+        "anthropic-building-effective-agents"
+      ],
+      "interview_tip": "评测先回答「固定任务集是什么、断言什么、和谁比」，再说 LLM-as-judge 的偏差与缓解。",
+      "order": 11,
+      "lesson": "lessons/11-trace-eval.md"
+    },
+    {
+      "id": "12-mcp-subagent-skill",
+      "chapter": "ch5",
+      "title": "扩展边界：MCP、Subagent 与 Skill",
+      "subtitle": "外部工具、上下文隔离与渐进披露",
+      "xp": 80,
+      "duration": "约 18 分钟",
+      "goals": [
+        "说清 MCP 的 Host/Client/Server 与 Tools/Resources/Prompts",
+        "区分 FC / MCP / Skill / Subagent / 程序性记忆",
+        "说出 Subagent 的限制与 Skill 的渐进加载流程"
+      ],
+      "diagram": "protocol-map",
+      "concept": "multi-agent-protocols",
+      "quiz_ids": [
+        "qe-007",
+        "qe-008",
+        "qe-009",
+        "qe-011",
+        "qe-012"
+      ],
+      "exercise": null,
+      "lank_refs": [
+        "lank/mcp_client.py",
+        "lank/tools/subagent_tools.py",
+        "lank/skills.py",
+        "lank/tools/skill_tools.py"
+      ],
+      "sources": [
+        "hello-agents",
+        "yupi-ai-route",
+        "ms-agents-beginners"
+      ],
+      "interview_tip": "一句话区分：FC 是机制、MCP 是连接、Skill 是流程、Subagent 是隔离执行、程序性记忆是自动沉淀。",
+      "order": 12,
+      "lesson": "lessons/12-mcp-subagent-skill.md"
+    },
+    {
+      "id": "13-frameworks",
+      "chapter": "ch5",
+      "title": "框架对比与选型：什么时候不用框架",
+      "subtitle": "手写 vs LangGraph / CrewAI / AutoGen / OpenAI Agents SDK / 低代码",
+      "xp": 60,
+      "duration": "约 15 分钟",
+      "goals": [
+        "说出手写与框架的取舍",
+        "把 lank 概念一一映射到 LangGraph",
+        "给出框架选型的判断标准与面试答法"
+      ],
+      "diagram": "framework-map",
+      "concept": "frameworks",
+      "quiz_ids": [
+        "qfw-001",
+        "qfw-002",
+        "qfw-003",
+        "qfw-004",
+        "qfw-005"
+      ],
+      "exercise": null,
+      "lank_refs": [
+        "lank/agent/loop.py",
+        "lank/agent/checkpoint.py",
+        "lank/agent/interaction.py",
+        "lank/agent/trace.py"
+      ],
+      "sources": [
+        "langchain-academy",
+        "anthropic-building-effective-agents",
+        "yupi-ai-route"
+      ],
+      "interview_tip": "先答判断标准（是否需要显式状态图/中断/恢复/编排/观测），再讲取舍，最后落到 lank 映射。",
+      "order": 13,
+      "lesson": "lessons/13-frameworks.md"
+    },
+    {
+      "id": "14-boss",
+      "chapter": "ch6",
+      "title": "Boss 挑战：造一台可交付的 Agent",
+      "subtitle": "整合循环、工具审批、预算与可观测，然后去讲好这个项目",
+      "xp": 160,
+      "duration": "约 30 分钟",
+      "goals": [
+        "实现带审批、异常分类、步数与工具上限的受控运行时",
+        "把 14 关知识串成 3 分钟项目介绍",
+        "从容应对安全、恢复、评测、框架的综合追问"
+      ],
+      "diagram": "system-blueprint",
+      "concept": null,
+      "quiz_ids": [
+        "qf-009",
+        "qt-010",
+        "qm-008",
+        "qe-003",
+        "qfw-001"
+      ],
+      "exercise": "ex-boss-runtime",
+      "lank_refs": [
+        "lank/agent/loop.py",
+        "lank/agent/budget.py",
+        "lank/agent/trace.py",
+        "lank/eval_runner.py"
+      ],
+      "sources": [
+        "mianshiya",
+        "yupi-ai-route",
+        "hello-agents-interview"
+      ],
+      "interview_tip": "Boss 不看背了多少，看能否把「机制 → 取舍 → 证据（代码/测试/数据）」连成一条线。",
+      "order": 14,
+      "lesson": "lessons/14-boss.md"
+    }
+  ]
+}
