@@ -13,7 +13,17 @@
 | `index.html` | 页面骨架：sticky 顶栏（品牌 + 七页导航 + GitHub/v0.3.0）、`#view` 主容器、页脚、弹窗/Toast 挂载点 |
 | `styles.css` | 纸墨风格样式（设计变量、导航、卡片、Markdown、题库、轨迹时间轴、记忆面板、评测报告、代码弹窗、响应式） |
 | `diagrams.js` | 16 个课程结构可视化（SVG / HTML）：项目骨架全貌（`project-skeleton`）、轨迹事件流（`trace-flow`）、ReAct 循环、三阶段状态机、工具循环、上下文预算、记忆分层、RAG 流水线、预算恢复、安全防线、API 韧性、评测闭环、协议地图、框架对照、全栈蓝图；支持步骤高亮与自动播放 |
-| `app.js` | 单页应用逻辑：hash 路由、轻量安全 Markdown 渲染（含表格）、项目蓝图与步骤页、代码编辑器与测试结果（带已完成模块草稿联动）、项目 zip 导出、16 图交互（步骤/播放）、源码弹窗、八股进度（localStorage）、轨迹轮询、Toast |
+| `app.js` | 单页应用逻辑：hash 路由、轻量安全 Markdown 渲染（含表格）、项目蓝图与步骤页、**VS Code 风格代码编辑器**（Python 词法高亮、行号/当前行、minimap canvas、资源管理器、状态栏、Tab/Enter 自动缩进、Ctrl+/ 注释切换）、测试结果（带已完成模块草稿联动）、项目 zip 导出、16 图交互（步骤/播放）、源码弹窗、八股进度（localStorage）、轨迹轮询、Toast |
+
+## 代码编辑器（VS Code 风格，步骤页「动手补全代码」）
+
+深色 IDE 卡片与纸墨页面形成对比，但保留 lankhub 的圆角/描边视觉语言；零构建纯 JS 实现（`app.js` 的 `IDE_*` 常量、`ideTokenizeLine` / `ideHighlightHtml` / `ideTreeHtml` / `bindIdeEditor`）：
+
+- **外框**：标题栏（交通灯点 + `mini-lank — 文件路径`）、活动栏（资源管理器可点击折叠/展开侧栏，其余为界面演示图标）、资源管理器（`state.course.project.files` 生成目录树：当前文件高亮、骨架文件 `◇` 点击开只读源码弹窗、已完成模块 `✓`、其他模块点击跳转对应步骤）、状态栏（`main / 0 / 0` + `行 x, 列 y` / `空格: 4` / `UTF-8` / `LF` / `Python`）。
+- **编辑区**：`textarea#codeEditor` 透明文字覆盖在 `<pre id="codeHighlight">` 高亮层上（字/行高/内边距严格一致，滚动同步，`wrap="off"`）；左侧行号 gutter（当前行高亮、随滚动平移）、当前行背景条、右侧 `<canvas id="codeMinimap">` 缩略图（按 token 上色 + 视口滑块，点击跳转滚动）。
+- **高亮**：`ideTokenizeLine` 逐行词法分析（关键字/控制流关键字/内置名/函数定义与调用/类名/字符串与三引号多行串/注释/数字/装饰器/变量/运算符/括号），映射 VS Code Dark+ 配色（`#569cd6`、`#c586c0`、`#ce9178`、`#6a9955`、`#b5cea8`、`#dcdcaa`、`#4ec9b0`、`#9cdcfe`）。
+- **快捷键**：`Tab`（选中多行时整块缩进）、`Enter` 自动缩进（`:` 结尾多缩进 4 空格）、`Ctrl/⌘ + /` 切换行注释、`Ctrl/⌘ + Enter` 运行隐藏测试、`Ctrl/⌘ + S` 提示草稿已自动保存。
+- **状态同步**：输入即写入 `state.codeDrafts` 与 localStorage，并更新高亮/行号/缩略图/脏标记（`●`）；`重置` 恢复 starter 并刷新；`参考实现` 在下方展开；`运行测试` 使用 `#runCodeLabel` 切换「运行中…」。
 
 ## 设计语言（对齐 lankhub）
 

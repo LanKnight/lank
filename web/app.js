@@ -356,6 +356,7 @@ const state = {
   evalData: null,
   career: null,
   codeModal: null,
+  ideCollapsed: new Set(),
 };
 
 function stopTimers() {
@@ -752,6 +753,514 @@ async function viewStepPage(id) {
   window.scrollTo(0, 0);
 }
 
+/* ============ 代码编辑器（VS Code 风格 IDE）：语法高亮 / 资源管理器 / 缩略图 ============ */
+
+const IDE_KEYWORDS = new Set([
+  'False', 'None', 'True', 'and', 'as', 'assert', 'async', 'await', 'break', 'class', 'continue',
+  'def', 'del', 'elif', 'else', 'except', 'finally', 'for', 'from', 'global', 'if', 'import', 'in',
+  'is', 'lambda', 'nonlocal', 'not', 'or', 'pass', 'raise', 'return', 'try', 'while', 'with', 'yield',
+  'match', 'case',
+]);
+const IDE_CONTROL = new Set([
+  'and', 'as', 'assert', 'async', 'await', 'break', 'continue', 'del', 'elif', 'else', 'except',
+  'finally', 'for', 'if', 'in', 'is', 'lambda', 'match', 'case', 'not', 'or', 'pass', 'raise',
+  'return', 'try', 'while', 'with', 'yield',
+]);
+const IDE_BUILTINS = new Set([
+  'print', 'len', 'range', 'str', 'int', 'float', 'bool', 'list', 'dict', 'set', 'tuple', 'frozenset',
+  'open', 'enumerate', 'zip', 'map', 'filter', 'sorted', 'reversed', 'sum', 'min', 'max', 'abs',
+  'round', 'type', 'isinstance', 'issubclass', 'hasattr', 'getattr', 'setattr', 'delattr', 'super',
+  'property', 'staticmethod', 'classmethod', 'object', 'bytes', 'bytearray', 'any', 'all', 'repr',
+  'hash', 'id', 'iter', 'next', 'input', 'divmod', 'pow', 'ord', 'chr', 'format', 'callable', 'vars',
+  'dir', 'globals', 'locals', 'Exception', 'BaseException', 'ValueError', 'TypeError', 'KeyError',
+  'IndexError', 'AttributeError', 'RuntimeError', 'TimeoutError', 'ConnectionError', 'StopIteration',
+  'NotImplementedError', 'ZeroDivisionError', 'FileNotFoundError', 'OSError', 'ImportError',
+  'ModuleNotFoundError',
+]);
+const IDE_MINIMAP_COLORS = {
+  kw: '#569cd6', ctrl: '#c586c0', str: '#ce9178', com: '#6a9955', num: '#b5cea8',
+  def: '#dcdcaa', cls: '#4ec9b0', bi: '#4ec9b0', dec: '#dcdcaa', id: '#9cdcfe',
+  op: '#c8c8c8', br: '#c8c8c8', punc: '#a8a8a8',
+};
+
+function ideTokenizeLine(line, state) {
+  const tokens = [];
+  const n = line.length;
+  let i = 0;
+  let prevWord = '';
+  while (i < n) {
+    if (state.triple) {
+      const end = line.indexOf(state.triple, i);
+      if (end === -1) {
+        tokens.push({ t: 'str', s: line.slice(i) });
+        i = n;
+      } else {
+        tokens.push({ t: 'str', s: line.slice(i, end + 3) });
+        i = end + 3;
+        state.triple = null;
+      }
+      continue;
+    }
+    const ch = line[i];
+    if (ch === ' ' || ch === '\t') {
+      let j = i;
+      while (j < n && (line[j] === ' ' || line[j] === '\t')) j++;
+      tokens.push({ t: 'ws', s: line.slice(i, j) });
+      i = j;
+      continue;
+    }
+    if (ch === '#') {
+      tokens.push({ t: 'com', s: line.slice(i) });
+      break;
+    }
+    if (line.startsWith('"""', i) || line.startsWith("'''", i)) {
+      const q = line.slice(i, i + 3);
+      const end = line.indexOf(q, i + 3);
+      if (end === -1) {
+        tokens.push({ t: 'str', s: line.slice(i) });
+        state.triple = q;
+        i = n;
+      } else {
+        tokens.push({ t: 'str', s: line.slice(i, end + 3) });
+        i = end + 3;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      let j = i + 1;
+      while (j < n) {
+        if (line[j] === '\\') { j += 2; continue; }
+        if (line[j] === ch) { j++; break; }
+        j++;
+      }
+      tokens.push({ t: 'str', s: line.slice(i, j) });
+      i = j;
+      continue;
+    }
+    if (ch === '@' && /[A-Za-z_]/.test(line[i + 1] || '')) {
+      let j = i + 1;
+      while (j < n && /[\w.]/.test(line[j])) j++;
+      tokens.push({ t: 'dec', s: line.slice(i, j) });
+      i = j;
+      continue;
+    }
+    if (/[0-9]/.test(ch)) {
+      let j = i;
+      while (j < n && /[0-9a-fA-FxXoObB_.]/.test(line[j])) j++;
+      tokens.push({ t: 'num', s: line.slice(i, j) });
+      i = j;
+      continue;
+    }
+    if (/[A-Za-z_\u4e00-\u9fff]/.test(ch)) {
+      let j = i + 1;
+      while (j < n && /[A-Za-z0-9_\u4e00-\u9fff]/.test(line[j])) j++;
+      const word = line.slice(i, j);
+      let t = 'id';
+      if (IDE_CONTROL.has(word)) {
+        t = 'ctrl';
+        prevWord = '';
+      } else if (IDE_KEYWORDS.has(word)) {
+        t = 'kw';
+        prevWord = (word === 'def' || word === 'class') ? word : '';
+      } else if (prevWord === 'def') {
+        t = 'def';
+        prevWord = '';
+      } else if (prevWord === 'class') {
+        t = 'cls';
+        prevWord = '';
+      } else {
+        prevWord = '';
+        if (IDE_BUILTINS.has(word)) t = 'bi';
+        else if (word === 'self' || word === 'cls') t = 'kw';
+      }
+      if (t === 'id') {
+        let k = j;
+        while (k < n && line[k] === ' ') k++;
+        if (line[k] === '(') t = 'def';
+      }
+      tokens.push({ t, s: word });
+      i = j;
+      continue;
+    }
+    if ('+-*/%=<>!&|^~:'.indexOf(ch) >= 0) { tokens.push({ t: 'op', s: ch }); i++; continue; }
+    if ('()[]{}'.indexOf(ch) >= 0) { tokens.push({ t: 'br', s: ch }); i++; continue; }
+    if (ch === ',' || ch === '.' || ch === ';') { tokens.push({ t: 'punc', s: ch }); i++; continue; }
+    tokens.push({ t: 'id', s: ch });
+    i++;
+  }
+  return tokens;
+}
+
+function ideParseCode(code) {
+  const lines = String(code == null ? '' : code).split('\n');
+  const state = { triple: null };
+  return lines.map((line) => ideTokenizeLine(line, state));
+}
+
+function ideHighlightHtml(parsed) {
+  return parsed.map((tokens) => {
+    const inner = tokens.map((tk) => (tk.t === 'ws' || tk.t === 'punc')
+      ? escapeHtml(tk.s)
+      : '<span class="tk-' + tk.t + '">' + escapeHtml(tk.s) + '</span>').join('');
+    return '<div class="hl-line">' + (inner || ' ') + '</div>';
+  }).join('');
+}
+
+function ideBreadcrumbHtml(file) {
+  const parts = ['mini-lank'].concat(String(file || '').split('/').filter(Boolean));
+  return parts.map((p, i) => (i === parts.length - 1)
+    ? '<span class="ide-crumb-file">' + escapeHtml(p) + '</span>'
+    : '<span>' + escapeHtml(p) + '</span><span class="ide-crumb-sep">›</span>').join('');
+}
+
+function ideTreeHtml(step) {
+  const files = ((state.course && state.course.project && state.course.project.files) || []);
+  const steps = (state.course && state.course.steps) || [];
+  const stepIdx = {};
+  const stepById = {};
+  steps.forEach((st, i) => { stepIdx[st.id] = i; stepById[st.id] = st; });
+  const root = { dirs: {}, files: [] };
+  for (const f of files) {
+    const parts = f.path.split('/');
+    let node = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const d = parts[i];
+      if (!node.dirs[d]) node.dirs[d] = { dirs: {}, files: [] };
+      node = node.dirs[d];
+    }
+    node.files.push(f);
+  }
+  function renderNode(node, prefix) {
+    let html = '';
+    const dirNames = Object.keys(node.dirs).sort();
+    for (const d of dirNames) {
+      const full = prefix ? prefix + '/' + d : d;
+      const collapsed = !!(state.ideCollapsed && state.ideCollapsed.has(full));
+      html += `<div class="ide-folder${collapsed ? ' collapsed' : ''}">
+        <button type="button" class="ide-row ide-folder-row" data-ide-folder="${escapeHtml(full)}" title="${escapeHtml(full)}/">
+          <span class="ide-chev">▾</span><span class="ide-folder-name">${escapeHtml(d)}</span>
+        </button>
+        <div class="ide-children">${renderNode(node.dirs[d], full)}</div>
+      </div>`;
+    }
+    const sortedFiles = node.files.slice().sort((a, b) => a.path.split('/').pop().localeCompare(b.path.split('/').pop()));
+    for (const f of sortedFiles) {
+      const base = f.path.split('/').pop();
+      const isActive = !!(step.file && f.path === step.file);
+      const st = f.step ? stepById[f.step] : null;
+      const idx = f.step ? stepIdx[f.step] : -1;
+      let cls = 'ide-file-row';
+      let attrs = '';
+      let mark = '';
+      if (isActive) {
+        cls += ' active';
+        mark = '<span class="ide-mark active-mark" title="当前步骤的目标文件">●</span>';
+      } else if (f.provided) {
+        cls += ' provided';
+        attrs = ` data-ide-scaffold="${escapeHtml(f.path)}"`;
+        mark = '<span class="ide-mark lock-mark" title="骨架提供 · 点击只读查看">◇</span>';
+      } else if (st) {
+        const done = stepCompleted(f.step);
+        const unlocked = stepUnlocked(idx);
+        cls += done ? ' done' : (unlocked ? ' open' : ' locked');
+        attrs = ` data-ide-step="${escapeHtml(f.step)}" data-ide-idx="${idx}"`;
+        if (done) mark = '<span class="ide-mark done-mark" title="已完成">✓</span>';
+      }
+      const title = st ? ('第 ' + st.order + ' 步 · ' + st.title) : f.role;
+      const ext = base.endsWith('.py') ? 'py' : (base.endsWith('.md') ? 'md' : '');
+      html += `<button type="button" class="${cls}" title="${escapeHtml(title)}"${attrs}>
+        <span class="ide-fi ${ext}">${ext || '·'}</span><span class="ide-fname">${escapeHtml(base)}</span>${mark}
+      </button>`;
+    }
+    return html;
+  }
+  return '<div class="ide-root-row"><span class="ide-chev">▾</span><span>mini-lank</span></div>' + renderNode(root, '');
+}
+
+function bindIdeEditor(step, editor) {
+  const ex = step.exercise;
+  const scope = $('#view');
+  const highlight = $('#codeHighlight');
+  const gutter = $('#codeGutterInner');
+  const activeLineEl = $('#codeActiveLine');
+  const cursorEl = $('#codeCursor');
+  const minimap = $('#codeMinimap');
+  const dirtyEl = $('#codeDirty');
+  if (!highlight || !gutter || !activeLineEl) return;
+  const LINE_H = 21;
+  const PAD_TOP = 12;
+  let parsed = [];
+  let caretLine = -1;
+
+  editor.value = state.codeDrafts[ex.id] !== undefined
+    ? state.codeDrafts[ex.id] : ex.starter_code;
+
+  function drawMinimap() {
+    if (!minimap) return;
+    const rect = minimap.getBoundingClientRect();
+    const w = Math.round(rect.width), h = Math.round(rect.height);
+    if (!w || !h) return;
+    const dpr = window.devicePixelRatio || 1;
+    if (minimap.width !== Math.round(w * dpr) || minimap.height !== Math.round(h * dpr)) {
+      minimap.width = Math.round(w * dpr);
+      minimap.height = Math.round(h * dpr);
+    }
+    const ctx = minimap.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const total = Math.max(parsed.length, 1);
+    const padY = 6;
+    const availH = Math.max(10, h - padY * 2);
+    const rowH = Math.max(1, Math.min(3, availH / total));
+    const charW = Math.max(0.55, Math.min(0.85, (w - 16) / 92));
+    ctx.globalAlpha = 0.62;
+    for (let i = 0; i < parsed.length; i++) {
+      const y = padY + i * rowH;
+      if (y > h) break;
+      let x = 6;
+      for (const tk of parsed[i]) {
+        if (tk.t === 'ws') { x += tk.s.length * charW; continue; }
+        const cw = Math.max(1, tk.s.length * charW);
+        ctx.fillStyle = IDE_MINIMAP_COLORS[tk.t] || '#9a9a9a';
+        ctx.fillRect(x, y, cw, Math.max(1, rowH - 0.7));
+        x += cw;
+        if (x > w - 4) break;
+      }
+    }
+    ctx.globalAlpha = 1;
+    const scrollH = Math.max(editor.scrollHeight, 1);
+    const viewH = Math.max(14, Math.min(availH, (editor.clientHeight / scrollH) * availH));
+    const maxScroll = Math.max(1, scrollH - editor.clientHeight);
+    const ratio = Math.min(1, Math.max(0, editor.scrollTop / maxScroll));
+    const viewTop = padY + ratio * (availH - viewH);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+    ctx.fillRect(0, viewTop, w, viewH);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.strokeRect(0.5, viewTop + 0.5, w - 1, viewH - 1);
+  }
+
+  function updateActiveLineTrack() {
+    activeLineEl.style.transform = 'translateY(' + (PAD_TOP + Math.max(caretLine, 0) * LINE_H - editor.scrollTop) + 'px)';
+  }
+
+  function updateCaret() {
+    const pos = editor.selectionStart || 0;
+    const before = editor.value.slice(0, pos);
+    const lines = before.split('\n');
+    const lineIdx = lines.length - 1;
+    const col = lines[lines.length - 1].length + 1;
+    if (cursorEl) {
+      const selLen = Math.abs((editor.selectionEnd || 0) - pos);
+      cursorEl.textContent = selLen > 0
+        ? '行 ' + (lineIdx + 1) + ', 列 ' + col + '（已选 ' + selLen + ' 个字符）'
+        : '行 ' + (lineIdx + 1) + ', 列 ' + col;
+    }
+    if (lineIdx !== caretLine) {
+      caretLine = lineIdx;
+      if (gutter.children.length) {
+        Array.prototype.forEach.call(gutter.children, (el, i) => el.classList.toggle('active', i === caretLine));
+      }
+      updateActiveLineTrack();
+    }
+  }
+
+  function syncScroll() {
+    highlight.scrollTop = editor.scrollTop;
+    highlight.scrollLeft = editor.scrollLeft;
+    gutter.style.transform = 'translateY(' + (-editor.scrollTop) + 'px)';
+    updateActiveLineTrack();
+    drawMinimap();
+  }
+
+  function refresh() {
+    parsed = ideParseCode(editor.value);
+    highlight.innerHTML = ideHighlightHtml(parsed);
+    if (gutter.children.length !== parsed.length) {
+      let gut = '';
+      for (let i = 0; i < parsed.length; i++) gut += '<div class="ide-ln">' + (i + 1) + '</div>';
+      gutter.innerHTML = gut;
+      caretLine = -1;
+    }
+    if (dirtyEl) dirtyEl.classList.toggle('on', editor.value !== ex.starter_code);
+    syncScroll();
+    updateCaret();
+    if (caretLine >= 0 && gutter.children.length) {
+      Array.prototype.forEach.call(gutter.children, (el, i) => el.classList.toggle('active', i === caretLine));
+    }
+    drawMinimap();
+  }
+
+  function replaceRange(start, end, text) {
+    editor.setRangeText(text, start, end, 'end');
+    state.codeDrafts[ex.id] = editor.value;
+    saveCodeDrafts();
+    refresh();
+  }
+
+  function indentSelection() {
+    const v = editor.value;
+    const sPos = editor.selectionStart;
+    const ePos = editor.selectionEnd;
+    if (sPos !== ePos && v.slice(sPos, ePos).indexOf('\n') >= 0) {
+      const lineStart = v.lastIndexOf('\n', sPos - 1) + 1;
+      let lineEnd = v.indexOf('\n', ePos - 1);
+      if (lineEnd === -1) lineEnd = v.length;
+      const block = v.slice(lineStart, lineEnd).split('\n').map((l) => '    ' + l).join('\n');
+      editor.setRangeText(block, lineStart, lineEnd, 'select');
+      editor.setSelectionRange(lineStart, lineStart + block.length);
+      state.codeDrafts[ex.id] = editor.value;
+      saveCodeDrafts();
+      refresh();
+      return;
+    }
+    replaceRange(sPos, ePos, '    ');
+  }
+
+  function toggleComment() {
+    const v = editor.value;
+    const sPos = editor.selectionStart;
+    const ePos = editor.selectionEnd;
+    const lineStart = v.lastIndexOf('\n', sPos - 1) + 1;
+    let probe = ePos;
+    if (ePos > sPos && v[ePos - 1] === '\n') probe = ePos - 1;
+    let lineEnd = v.indexOf('\n', probe);
+    if (lineEnd === -1) lineEnd = v.length;
+    const lines = v.slice(lineStart, lineEnd).split('\n');
+    const nonEmpty = lines.filter((l) => l.trim().length);
+    if (!nonEmpty.length) return;
+    const allCommented = nonEmpty.every((l) => /^\s*#/.test(l));
+    const next = lines.map((l) => {
+      if (!l.trim().length) return l;
+      return allCommented ? l.replace(/^(\s*)#\s?/, '$1') : l.replace(/^(\s*)/, '$1# ');
+    }).join('\n');
+    editor.setRangeText(next, lineStart, lineEnd, 'select');
+    editor.setSelectionRange(lineStart, lineStart + next.length);
+    state.codeDrafts[ex.id] = editor.value;
+    saveCodeDrafts();
+    refresh();
+  }
+
+  editor.addEventListener('input', () => {
+    state.codeDrafts[ex.id] = editor.value;
+    saveCodeDrafts();
+    refresh();
+  });
+  editor.addEventListener('scroll', syncScroll);
+  editor.addEventListener('click', updateCaret);
+  editor.addEventListener('keyup', updateCaret);
+  editor.addEventListener('select', updateCaret);
+  editor.addEventListener('focus', updateCaret);
+  editor.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      indentSelection();
+    } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      runStepExercise();
+    } else if ((e.ctrlKey || e.metaKey) && (e.key === '/' || e.key === '?')) {
+      e.preventDefault();
+      toggleComment();
+    } else if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+      e.preventDefault();
+      state.codeDrafts[ex.id] = editor.value;
+      saveCodeDrafts();
+      toast('草稿已自动保存', 'ok');
+    } else if (e.key === 'Enter' && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey
+               && editor.selectionStart === editor.selectionEnd) {
+      const v = editor.value;
+      const pos = editor.selectionStart;
+      const lineStart = v.lastIndexOf('\n', pos - 1) + 1;
+      const line = v.slice(lineStart, pos);
+      let indent = (line.match(/^[ \t]*/) || [''])[0];
+      if (/:\s*$/.test(line)) indent += '    ';
+      e.preventDefault();
+      replaceRange(pos, pos, '\n' + indent);
+    }
+  });
+
+  if (minimap) {
+    minimap.addEventListener('mousedown', (e) => {
+      const rect = minimap.getBoundingClientRect();
+      const ratio = Math.min(1, Math.max(0, (e.clientY - rect.top) / Math.max(1, rect.height)));
+      const maxScroll = Math.max(0, editor.scrollHeight - editor.clientHeight);
+      editor.scrollTop = ratio * maxScroll;
+      syncScroll();
+      editor.focus();
+    });
+  }
+
+  const runBtn = $('#runCodeBtn');
+  if (runBtn) runBtn.onclick = runStepExercise;
+  const resetBtn = $('#resetCodeBtn');
+  if (resetBtn) resetBtn.onclick = () => {
+    editor.value = ex.starter_code;
+    state.codeDrafts[ex.id] = editor.value;
+    saveCodeDrafts();
+    state.codeRun = null;
+    renderCodeResult(null);
+    refresh();
+    editor.focus();
+    toast('已重置为初始代码', 'info');
+  };
+  const solBtn = $('#showSolutionBtn');
+  if (solBtn) solBtn.onclick = async () => {
+    const box = $('#solutionBox');
+    if (!box) return;
+    if (box.style.display !== 'none') {
+      box.style.display = 'none';
+      solBtn.textContent = '参考实现';
+      return;
+    }
+    try {
+      const data = await api('/api/exercises/' + encodeURIComponent(ex.id) + '/solution');
+      box.innerHTML = '<div class="hint" style="margin-bottom:6px">参考实现（先自己写出来再看，收获更大）</div>' +
+        '<pre class="code-ref"><code>' + escapeHtml(data.solution || '') + '</code></pre>';
+      box.style.display = 'block';
+      solBtn.textContent = '收起参考';
+    } catch (e) {
+      toast('加载参考实现失败：' + e.message, 'bad');
+    }
+  };
+
+  if (scope) {
+    $$('[data-ide-folder]', scope).forEach((btn) => {
+      btn.onclick = () => {
+        const full = btn.dataset.ideFolder;
+        const folder = btn.closest('.ide-folder');
+        if (!folder) return;
+        const collapsed = folder.classList.toggle('collapsed');
+        if (collapsed) state.ideCollapsed.add(full);
+        else state.ideCollapsed.delete(full);
+      };
+    });
+    $$('[data-ide-scaffold]', scope).forEach((btn) => {
+      btn.onclick = () => openCodeModal('content/course/project/' + btn.dataset.ideScaffold, 1);
+    });
+    $$('[data-ide-step]', scope).forEach((btn) => {
+      btn.onclick = () => {
+        const sid = btn.dataset.ideStep;
+        if (sid === step.id) return;
+        const idx = Number(btn.dataset.ideIdx);
+        if (!stepUnlocked(idx)) {
+          const steps = (state.course && state.course.steps) || [];
+          const prev = steps[idx - 1];
+          toast('第 ' + (idx + 1) + ' 步还没解锁：先完成' + (prev ? '「' + prev.title + '」' : '上一步'), 'warn');
+          return;
+        }
+        location.hash = '#/learn/' + encodeURIComponent(sid);
+      };
+    });
+    const expToggle = $('#ideExplorerToggle');
+    if (expToggle) expToggle.onclick = () => {
+      const shell = $('#ideShell');
+      if (shell) shell.classList.toggle('sidebar-collapsed');
+    };
+  }
+
+  refresh();
+}
+
 function renderStepView(step, opts) {
   opts = opts || {};
   const root = $('#view');
@@ -795,31 +1304,84 @@ function renderStepView(step, opts) {
       <div class="q-list" id="levelQuizList">${step.quiz.map((q) => quizCard(q, sourceById)).join('')}</div>
     </details>` : '';
 
-  const codeHtml = step.exercise ? `<section class="level-block" id="levelCodeBlock">
-      <div class="block-head"><span class="block-no">03</span><h2>动手补全代码</h2><span class="pill mono">${escapeHtml(step.exercise.target_file)}</span></div>
+  const exInfo = step.exercise;
+  const baseName = exInfo ? String(exInfo.target_file || '').split('/').pop() : '';
+  const codeHtml = exInfo ? `<section class="level-block" id="levelCodeBlock">
+      <div class="block-head"><span class="block-no">03</span><h2>动手补全代码</h2><span class="pill mono">${escapeHtml(exInfo.target_file)}</span></div>
       <div class="hint block-hint">在已经搭好的骨架里补全这个文件。运行测试时会把整个 mini-lank 组装到临时目录，直接导入你写的模块执行断言：其他模块优先使用你已完成步骤里的代码，没完成的用参考实现补齐。</div>
-      <div class="md code-prompt">${renderMarkdown(step.exercise.prompt)}</div>
+      <div class="md code-prompt">${renderMarkdown(exInfo.prompt)}</div>
       <div class="code-criteria">
         <div class="hint" style="margin-bottom:6px">隐藏测试（全部通过才算完成这一步）：</div>
-        <div class="chip-row">${(step.exercise.test_names || []).map((n, i) => `<span class="pill">${i + 1}. ${escapeHtml(n)}</span>`).join('')}</div>
+        <div class="chip-row">${(exInfo.test_names || []).map((n, i) => `<span class="pill">${i + 1}. ${escapeHtml(n)}</span>`).join('')}</div>
       </div>
-      ${(step.exercise.hints || []).length ? `<details class="code-hints"><summary>提示（${step.exercise.hints.length} 条，卡住再看）</summary><ul>${step.exercise.hints.map((h) => `<li>${escapeHtml(h)}</li>`).join('')}</ul></details>` : ''}
-      <div class="code-shell">
-        <div class="code-shell-head">
-          <span class="code-file">${escapeHtml(step.exercise.target_file)}</span>
-          <span class="hint code-tip">Ctrl/⌘ + Enter 运行 · Tab 缩进</span>
-          <span class="code-shell-actions">
-            <button type="button" class="btn small ghost" id="resetCodeBtn">重置代码</button>
-            <button type="button" class="btn small primary" id="runCodeBtn">运行测试</button>
-          </span>
+      ${(exInfo.hints || []).length ? `<details class="code-hints"><summary>提示（${exInfo.hints.length} 条，卡住再看）</summary><ul>${exInfo.hints.map((h) => `<li>${escapeHtml(h)}</li>`).join('')}</ul></details>` : ''}
+      <div class="ide" id="ideShell">
+        <div class="ide-titlebar">
+          <span class="ide-dots"><i></i><i></i><i></i></span>
+          <span class="ide-title">mini-lank — ${escapeHtml(exInfo.target_file)}</span>
+          <span class="ide-title-right">离线运行 · 隐藏测试</span>
         </div>
-        <textarea id="codeEditor" class="code-editor" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="代码编辑器"></textarea>
+        <div class="ide-body">
+          <div class="ide-activity">
+            <button type="button" class="ide-act active" id="ideExplorerToggle" title="资源管理器（点击展开/折叠）" aria-label="切换资源管理器">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M7 3h7l4 4v10H7z"/><path d="M4 7v12h10"/></svg>
+            </button>
+            <span class="ide-act" title="搜索（界面演示）">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l4.5 4.5"/></svg>
+            </span>
+            <span class="ide-act" title="源代码管理（界面演示）">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 7v10M9 15c5 0 7-2 7-6"/></svg>
+            </span>
+            <span class="ide-act" title="运行和调试（界面演示）">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7 4l11 8-11 8z"/></svg>
+            </span>
+            <span class="ide-act" title="扩展（界面演示）">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="4" width="6" height="6"/><rect x="15" y="4" width="6" height="6"/><rect x="4" y="15" width="6" height="6"/><rect x="15" y="15" width="6" height="6"/></svg>
+            </span>
+          </div>
+          <aside class="ide-sidebar" id="ideSidebar" aria-label="资源管理器">
+            <div class="ide-side-head"><span>资源管理器</span><span class="ide-side-more">···</span></div>
+            <div class="ide-tree" id="ideTree">${ideTreeHtml(step)}</div>
+          </aside>
+          <div class="ide-main">
+            <div class="ide-tabs">
+              <div class="ide-tab active"><span class="ide-py">PY</span><span class="ide-tab-name">${escapeHtml(baseName)}</span><span class="ide-dirty" id="codeDirty" title="有未重置的修改">●</span></div>
+              <div class="ide-tab-actions">
+                <span class="ide-kbd">Ctrl/⌘ + Enter 运行 · Ctrl/⌘ + / 注释</span>
+                <button type="button" class="ide-action" id="showSolutionBtn" title="查看参考实现">参考实现</button>
+                <button type="button" class="ide-action" id="resetCodeBtn" title="恢复为初始代码">重置</button>
+                <button type="button" class="ide-action primary" id="runCodeBtn" title="运行隐藏测试（Ctrl/⌘ + Enter）"><span class="ide-play"></span><span id="runCodeLabel">运行测试</span></button>
+              </div>
+            </div>
+            <div class="ide-breadcrumb" id="ideBreadcrumb">${ideBreadcrumbHtml(exInfo.target_file)}</div>
+            <div class="ide-editor">
+              <div class="ide-gutter" aria-hidden="true"><div class="ide-gutter-inner" id="codeGutterInner"></div></div>
+              <div class="ide-code">
+                <div class="ide-active-line" id="codeActiveLine" aria-hidden="true"></div>
+                <pre class="ide-highlight" id="codeHighlight" aria-hidden="true"></pre>
+                <textarea id="codeEditor" class="code-editor" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" wrap="off" aria-label="代码编辑器"></textarea>
+              </div>
+              <canvas class="ide-minimap" id="codeMinimap" aria-hidden="true" title="代码缩略图：点击跳转"></canvas>
+            </div>
+            <div class="ide-status">
+              <div class="ide-status-left">
+                <span class="ide-status-item"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="4" cy="3.5" r="1.6"/><circle cx="4" cy="12.5" r="1.6"/><circle cx="12" cy="5" r="1.6"/><path d="M4 5.1v5.8M12 6.6c0 3-3.5 3-7.8 3.2"/></svg>main</span>
+                <span class="ide-status-item"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M5.5 5.5l5 5M10.5 5.5l-5 5"/></svg>0</span>
+                <span class="ide-status-item"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2.2l6 11.3H2z"/><path d="M8 6.2v3.6M8 11.8v.2"/></svg>0</span>
+              </div>
+              <div class="ide-status-right">
+                <span id="codeCursor">行 1, 列 1</span>
+                <span>空格: 4</span>
+                <span>UTF-8</span>
+                <span>LF</span>
+                <span>Python</span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
       <div id="codeResult" class="code-result"></div>
-      <div class="code-solution-wrap">
-        <button type="button" class="btn small ghost" id="showSolutionBtn">查看参考实现</button>
-        <div id="solutionBox" class="code-solution-box" style="display:none"></div>
-      </div>
+      <div id="solutionBox" class="code-solution-box ide-solution-box" style="display:none"></div>
     </section>` : '';
 
   const conceptHtml = step.concept ? `<div class="ext-block"><h3>概念卡延伸</h3><a class="chip-link" href="#/concepts/${encodeURIComponent(step.concept.slug)}">${escapeHtml(step.concept.title)} →</a></div>` : '';
@@ -940,56 +1502,7 @@ function afterStepRender(step) {
 
   const editor = $('#codeEditor');
   if (editor && step.exercise) {
-    editor.value = state.codeDrafts[step.exercise.id] !== undefined
-      ? state.codeDrafts[step.exercise.id] : step.exercise.starter_code;
-    editor.addEventListener('input', () => {
-      state.codeDrafts[step.exercise.id] = editor.value;
-      saveCodeDrafts();
-    });
-    editor.addEventListener('keydown', (e) => {
-      if (e.key === 'Tab') {
-        e.preventDefault();
-        const start = editor.selectionStart;
-        const end = editor.selectionEnd;
-        editor.value = editor.value.slice(0, start) + '    ' + editor.value.slice(end);
-        editor.selectionStart = editor.selectionEnd = start + 4;
-        state.codeDrafts[step.exercise.id] = editor.value;
-        saveCodeDrafts();
-      } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-        e.preventDefault();
-        runStepExercise();
-      }
-    });
-    const runBtn = $('#runCodeBtn');
-    if (runBtn) runBtn.onclick = runStepExercise;
-    const resetBtn = $('#resetCodeBtn');
-    if (resetBtn) resetBtn.onclick = () => {
-      editor.value = step.exercise.starter_code;
-      state.codeDrafts[step.exercise.id] = editor.value;
-      saveCodeDrafts();
-      state.codeRun = null;
-      renderCodeResult(null);
-      toast('已重置为初始代码', 'info');
-    };
-    const solBtn = $('#showSolutionBtn');
-    if (solBtn) solBtn.onclick = async () => {
-      const box = $('#solutionBox');
-      if (!box) return;
-      if (box.style.display !== 'none') {
-        box.style.display = 'none';
-        solBtn.textContent = '查看参考实现';
-        return;
-      }
-      try {
-        const data = await api('/api/exercises/' + encodeURIComponent(step.exercise.id) + '/solution');
-        box.innerHTML = '<div class="hint" style="margin-bottom:6px">参考实现（先自己写出来再看，收获更大）</div>' +
-          '<pre class="code-ref"><code>' + escapeHtml(data.solution || '') + '</code></pre>';
-        box.style.display = 'block';
-        solBtn.textContent = '收起参考实现';
-      } catch (e) {
-        toast('加载参考实现失败：' + e.message, 'bad');
-      }
-    };
+    bindIdeEditor(step, editor);
     if (state.codeRun && state.codeRun.result) renderCodeResult(state.codeRun.result);
   }
 
@@ -1037,7 +1550,9 @@ async function runStepExercise() {
   state.codeDrafts[ex.id] = code;
   saveCodeDrafts();
   const btn = $('#runCodeBtn');
-  if (btn) { btn.disabled = true; btn.textContent = '运行中…'; }
+  const runLabel = $('#runCodeLabel');
+  if (btn) btn.disabled = true;
+  if (runLabel) runLabel.textContent = '运行中…';
   const box = $('#codeResult');
   if (box) box.innerHTML = '<div class="code-running">正在组装项目并运行隐藏测试…</div>';
   state.codeRun = { running: true, result: null };
@@ -1068,7 +1583,9 @@ async function runStepExercise() {
     }
   } finally {
     const liveBtn = $('#runCodeBtn');
-    if (liveBtn) { liveBtn.disabled = false; liveBtn.textContent = '运行测试'; }
+    const liveLabel = $('#runCodeLabel');
+    if (liveBtn) liveBtn.disabled = false;
+    if (liveLabel) liveLabel.textContent = '运行测试';
   }
 }
 
