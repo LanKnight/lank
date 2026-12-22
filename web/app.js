@@ -407,6 +407,9 @@ function navigate() {
   const name = segs[0] || 'learn';
   const param = segs[1] || '';
   stopTimers();
+  const strayIde = document.querySelector('body > .ide.ide-fullscreen');
+  if (strayIde) strayIde.remove();
+  document.body.style.overflow = '';
   state.route = { name, param, query };
   const viewName = name === 'overview' ? 'learn' : (VIEWS[name] ? name : 'learn');
   document.body.dataset.view = viewName;
@@ -977,9 +980,39 @@ function ideTreeHtml(step) {
   return '<div class="ide-root-row"><span class="ide-chev">▾</span><span>mini-lank</span></div>' + renderNode(root, '');
 }
 
+function setIdeFullscreen(force) {
+  const shell = document.querySelector('.ide');
+  if (!shell) return;
+  const isOn = shell.classList.contains('ide-fullscreen');
+  const on = typeof force === 'boolean' ? force : !isOn;
+  if (on === isOn) return;
+  const block = document.querySelector('#levelCodeBlock');
+  const resultEl = document.querySelector('#codeResult');
+  if (on) {
+    shell.classList.add('ide-fullscreen');
+    document.body.appendChild(shell);
+    // 全屏时把测试结果面板收进 IDE 底部（编辑器与状态栏之间），像 VS Code 的底部面板
+    const statusEl = shell.querySelector('.ide-status');
+    if (resultEl && statusEl && statusEl.parentNode) statusEl.parentNode.insertBefore(resultEl, statusEl);
+    document.body.style.overflow = 'hidden';
+  } else {
+    shell.classList.remove('ide-fullscreen');
+    if (block && resultEl) block.appendChild(resultEl);
+    if (block && resultEl && resultEl.parentNode === block) block.insertBefore(shell, resultEl);
+    else if (block) block.appendChild(shell);
+    document.body.style.overflow = '';
+  }
+  const fsLabel = $('#ideFullscreenLabel');
+  if (fsLabel) fsLabel.textContent = on ? '退出全屏' : '全屏';
+  const fsBtn = $('#ideFullscreenBtn');
+  if (fsBtn) fsBtn.setAttribute('title', on ? '退出全屏（Esc）' : '全屏（Esc 退出）');
+  setTimeout(() => { if (state.ideRefresh) state.ideRefresh(); }, 90);
+}
+
 function bindIdeEditor(step, editor) {
   const ex = step.exercise;
   const scope = $('#view');
+  const shell = $('#ideShell');
   const highlight = $('#codeHighlight');
   const gutter = $('#codeGutterInner');
   const activeLineEl = $('#codeActiveLine');
@@ -1204,24 +1237,49 @@ function bindIdeEditor(step, editor) {
     toast('已重置为初始代码', 'info');
   };
   const solBtn = $('#showSolutionBtn');
-  if (solBtn) solBtn.onclick = async () => {
+  let refRendered = false;
+  function toggleReference(force) {
     const box = $('#solutionBox');
-    if (!box) return;
-    if (box.style.display !== 'none') {
-      box.style.display = 'none';
-      solBtn.textContent = '参考实现';
+    if (!box || !shell) return;
+    const isOpen = shell.classList.contains('ref-open');
+    const open = typeof force === 'boolean' ? force : !isOpen;
+    if (open === isOpen) return;
+    shell.classList.toggle('ref-open', open);
+    if (solBtn) {
+      solBtn.textContent = open ? '收起参考' : '参考实现';
+      solBtn.classList.toggle('on', open);
+      solBtn.setAttribute('title', open ? '收起参考实现' : '在编辑器右侧查看参考实现');
+    }
+    if (!open) {
+      setTimeout(() => { syncScroll(); drawMinimap(); }, 30);
       return;
     }
-    try {
-      const data = await api('/api/exercises/' + encodeURIComponent(ex.id) + '/solution');
-      box.innerHTML = '<div class="hint" style="margin-bottom:6px">参考实现（先自己写出来再看，收获更大）</div>' +
-        '<pre class="code-ref"><code>' + escapeHtml(data.solution || '') + '</code></pre>';
-      box.style.display = 'block';
-      solBtn.textContent = '收起参考';
-    } catch (e) {
-      toast('加载参考实现失败：' + e.message, 'bad');
+    if (refRendered) {
+      setTimeout(() => { syncScroll(); }, 30);
+      return;
     }
-  };
+    box.innerHTML = '<div class="ide-ref-head"><span class="ide-ref-title">参考实现</span><span class="ide-ref-file">加载中…</span></div>';
+    api('/api/exercises/' + encodeURIComponent(ex.id) + '/solution').then((data) => {
+      const parsedRef = ideParseCode(data.solution || '');
+      let nums = '';
+      for (let i = 0; i < parsedRef.length; i++) nums += '<div class="ide-ln">' + (i + 1) + '</div>';
+      box.innerHTML = '<div class="ide-ref-head"><span class="ide-ref-title">参考实现</span><span class="ide-ref-file">' + escapeHtml(ex.target_file) + '</span><button type="button" class="ide-ref-close" id="refCloseBtn" title="关闭参考实现">×</button></div>'
+        + '<div class="ide-ref-body"><div class="ide-ref-gutter">' + nums + '</div><pre class="ide-ref-code"><code>' + ideHighlightHtml(parsedRef) + '</code></pre></div>'
+        + '<div class="ide-ref-foot">先自己写出来再看，收获更大；参考实现只读，不会改动你的代码。</div>';
+      refRendered = true;
+      const closeBtn = $('#refCloseBtn');
+      if (closeBtn) closeBtn.onclick = () => toggleReference(false);
+      setTimeout(() => { syncScroll(); }, 40);
+    }).catch((e) => {
+      box.innerHTML = '<div class="ide-ref-head"><span class="ide-ref-title">参考实现</span><span class="ide-ref-file">加载失败</span></div>'
+        + '<div class="ide-ref-foot">' + escapeHtml(e.message || '加载失败') + '</div>';
+      toast('加载参考实现失败：' + e.message, 'bad');
+    });
+  }
+  if (solBtn) solBtn.onclick = () => toggleReference();
+
+  const fsBtn = $('#ideFullscreenBtn');
+  if (fsBtn) fsBtn.onclick = () => setIdeFullscreen();
 
   if (scope) {
     $$('[data-ide-folder]', scope).forEach((btn) => {
@@ -1258,6 +1316,7 @@ function bindIdeEditor(step, editor) {
     };
   }
 
+  state.ideRefresh = refresh;
   refresh();
 }
 
@@ -1347,9 +1406,10 @@ function renderStepView(step, opts) {
             <div class="ide-tabs">
               <div class="ide-tab active"><span class="ide-py">PY</span><span class="ide-tab-name">${escapeHtml(baseName)}</span><span class="ide-dirty" id="codeDirty" title="有未重置的修改">●</span></div>
               <div class="ide-tab-actions">
-                <span class="ide-kbd">Ctrl/⌘ + Enter 运行 · Ctrl/⌘ + / 注释</span>
-                <button type="button" class="ide-action" id="showSolutionBtn" title="查看参考实现">参考实现</button>
+                <span class="ide-kbd" title="Ctrl/⌘ + Enter 运行测试 · Ctrl/⌘ + / 切换注释 · Ctrl/⌘ + S 保存草稿">Ctrl/⌘ + Enter 运行</span>
+                <button type="button" class="ide-action" id="showSolutionBtn" title="在编辑器右侧查看参考实现">参考实现</button>
                 <button type="button" class="ide-action" id="resetCodeBtn" title="恢复为初始代码">重置</button>
+                <button type="button" class="ide-action" id="ideFullscreenBtn" title="全屏（Esc 退出）"><svg class="ide-fs-ico" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><span id="ideFullscreenLabel">全屏</span></button>
                 <button type="button" class="ide-action primary" id="runCodeBtn" title="运行隐藏测试（Ctrl/⌘ + Enter）"><span class="ide-play"></span><span id="runCodeLabel">运行测试</span></button>
               </div>
             </div>
@@ -1362,6 +1422,7 @@ function renderStepView(step, opts) {
                 <textarea id="codeEditor" class="code-editor" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" wrap="off" aria-label="代码编辑器"></textarea>
               </div>
               <canvas class="ide-minimap" id="codeMinimap" aria-hidden="true" title="代码缩略图：点击跳转"></canvas>
+              <div class="ide-ref" id="solutionBox" aria-label="参考实现"></div>
             </div>
             <div class="ide-status">
               <div class="ide-status-left">
@@ -1381,7 +1442,6 @@ function renderStepView(step, opts) {
         </div>
       </div>
       <div id="codeResult" class="code-result"></div>
-      <div id="solutionBox" class="code-solution-box ide-solution-box" style="display:none"></div>
     </section>` : '';
 
   const conceptHtml = step.concept ? `<div class="ext-block"><h3>概念卡延伸</h3><a class="chip-link" href="#/concepts/${encodeURIComponent(step.concept.slug)}">${escapeHtml(step.concept.title)} →</a></div>` : '';
@@ -1573,6 +1633,7 @@ async function runStepExercise() {
     if (state.step && state.step.id === step.id) {
       renderCodeResult(result);
       updateStepRequirementsUI(step);
+      if (state.ideRefresh) setTimeout(state.ideRefresh, 40);
     }
   } catch (e) {
     const result = { passed: false, error: e.message, results: [], expected_tests: 0 };
@@ -1580,6 +1641,7 @@ async function runStepExercise() {
     if (state.step && state.step.id === step.id) {
       renderCodeResult(result);
       updateStepRequirementsUI(step);
+      if (state.ideRefresh) setTimeout(state.ideRefresh, 40);
     }
   } finally {
     const liveBtn = $('#runCodeBtn');
@@ -2711,7 +2773,9 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && state.codeModal) closeCodeModal();
+  if (e.key !== 'Escape') return;
+  if (state.codeModal) { closeCodeModal(); return; }
+  if (document.querySelector('.ide.ide-fullscreen')) setIdeFullscreen(false);
 });
 
 // 题库列表委托（在 viewQuiz 之后常驻）

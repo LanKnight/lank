@@ -23,7 +23,9 @@
 - **编辑区**：`textarea#codeEditor` 透明文字覆盖在 `<pre id="codeHighlight">` 高亮层上（字/行高/内边距严格一致，滚动同步，`wrap="off"`）；左侧行号 gutter（当前行高亮、随滚动平移）、当前行背景条、右侧 `<canvas id="codeMinimap">` 缩略图（按 token 上色 + 视口滑块，点击跳转滚动）。
 - **高亮**：`ideTokenizeLine` 逐行词法分析（关键字/控制流关键字/内置名/函数定义与调用/类名/字符串与三引号多行串/注释/数字/装饰器/变量/运算符/括号），映射 VS Code Dark+ 配色（`#569cd6`、`#c586c0`、`#ce9178`、`#6a9955`、`#b5cea8`、`#dcdcaa`、`#4ec9b0`、`#9cdcfe`）。
 - **快捷键**：`Tab`（选中多行时整块缩进）、`Enter` 自动缩进（`:` 结尾多缩进 4 空格）、`Ctrl/⌘ + /` 切换行注释、`Ctrl/⌘ + Enter` 运行隐藏测试、`Ctrl/⌘ + S` 提示草稿已自动保存。
-- **状态同步**：输入即写入 `state.codeDrafts` 与 localStorage，并更新高亮/行号/缩略图/脏标记（`●`）；`重置` 恢复 starter 并刷新；`参考实现` 在下方展开；`运行测试` 使用 `#runCodeLabel` 切换「运行中…」。
+- **状态同步**：输入即写入 `state.codeDrafts` 与 localStorage，并更新高亮/行号/缩略图/脏标记（`●`）；`重置` 恢复 starter 并刷新；`运行测试` 使用 `#runCodeLabel` 切换「运行中…」。
+- **参考实现并排面板**：点击「参考实现」后在编辑区右侧展开只读对照面板（`.ide.ref-open #solutionBox`：标题 + 文件名 + 关闭 `×`，行号 gutter 粘性左对齐，复用同一套 Python 高亮，`ideParseCode` / `ideHighlightHtml`；`max-width: 420px / 40%` 全屏）；打开时隐藏 minimap；窄屏（≤720px）改为右侧浮层；`#showSolutionBtn` 文案在「参考实现 / 收起参考」间切换并置 `.on`。
+- **全屏模式**：`#ideFullscreenBtn` → 全局 `setIdeFullscreen()` 把 `#ideShell` 挂到 `body` 并加 `.ide-fullscreen`（`position: fixed; inset: 0; z-index: 2000`，避开页面祖先 transform 对 fixed 的影响），同时把 `#codeResult` 移入 `.ide-main` 的 `.ide-status` 之前作为底部测试面板（深色 `.test-row` / `.code-pass` 样式，`max-height: 30vh`，`flex: 1` 编辑器自适应收缩）；Esc 或切路由（`navigate()` 清理游离节点）退出并把 `#codeShell`、`#codeResult` 归位到 `#levelCodeBlock`。
 
 ## 设计语言（对齐 lankhub）
 
