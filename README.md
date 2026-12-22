@@ -59,7 +59,8 @@
 ### 🌐 项目搭建式学习网页（`lank web`：从零搭建 mini-lank）
 - **项目搭建路线（首页 `#/learn`）**：把资料、源码与 59 道八股重新编排成 **5 个阶段 15 步**——先照着 lank 的框架立好骨架，再一块块填代码，直到完整项目能跑；首页直接展示目标项目 `mini-lank` 的**项目蓝图**（7 个骨架文件 + 14 个待补模块，标出第几步写哪个文件、当前进度与下一步），下方是按阶段排列的步骤列表（已完成 / 当前步骤 / 可开始 / 未解锁）
 - **VS Code 风格代码编辑器**：每个代码步骤的编辑区做成深色 IDE —— 标题栏 + 文件标签（修改脏标记）+ 面包屑 + 活动栏 + 资源管理器（项目全树，当前文件高亮、骨架文件可点开只读查看、已完成模块打勾、点其他模块直接跳步骤）+ 行号/当前行高亮/真实光标行列状态栏 + Python 语法高亮（基于透明 textarea 叠加高亮层，零构建纯 JS 词法分析）+ 代码缩略图 minimap（点击跳转）+ 运行/重置/参考实现/全屏按钮；**「参考实现」在编辑器右侧以只读并排面板展示**（行号 + 同样的语法高亮 + 关闭按钮，窄屏自动浮层）；**「全屏」铺满视口**（Esc 或再点按钮退出，全屏时测试结果面板收进 IDE 底部、状态栏上方，深色终端风格，退出后归位）；支持 `Tab` / 选中多行 `Tab` 缩进、`Enter` 自动缩进（冒号后 +4）、`Ctrl/⌘+/` 切换注释、`Ctrl/⌘+Enter` 运行测试、`Ctrl/⌘+S` 提示草稿已自动保存
-- **14 个代码模块（14 步写代码 + 1 步收尾）**：`content/course/project/` 是 mini-lank 骨架（`run.py`、`llm.py` MockLLM、`prompts.py`、`tools/errors.py` 等），`content/course/exercises.json` 是每个模块的题面、starter、隐藏测试与参考实现；每步先读施工讲义与位置图，再补全目标文件（`config.py` → `types.py` → `context.py` → `tools/__init__.py` → `tools/builtin.py` → `memory.py` → `kb.py` → `trace.py` → `budget.py` → `checkpoint.py` → `resilience.py` → `agent/loop.py` → `cli.py` → `eval.py`）
+- **低门槛的教学设计**：15 份施工讲义统一为「这一步做什么 / 规则速查 / 一步步写 / 小例子 / 易错点 / 一句话记住」的短结构（去掉重复的框架铺垫、源码对照与八股长文，篇幅约减半；「一步步写」给出关键代码片段）；14 个 starter 带**编号分步 TODO**（第 1 步已给出，其余注明做什么）；80 条隐藏测试各有中文「怎么改」提示，测试失败时直接显示在未通过行下方（通过后不显示）；步骤页讲义不再重复渲染一级标题
+- **14 个代码模块（14 步写代码 + 1 步收尾）**：`content/course/project/` 是 mini-lank 骨架（`run.py`、`llm.py` MockLLM、`prompts.py`、`tools/errors.py` 等），`content/course/exercises.json` 是每个模块的题面、starter、隐藏测试与参考实现；每步先读施工讲义（含「一步步写」关键片段）与位置图，再补全目标文件（`config.py` → `types.py` → `context.py` → `tools/__init__.py` → `tools/builtin.py` → `memory.py` → `kb.py` → `trace.py` → `budget.py` → `checkpoint.py` → `resilience.py` → `agent/loop.py` → `cli.py` → `eval.py`）
 - **项目态测试执行器**：`lank/course.py` 把「骨架 + 各模块参考实现 + 你已完成步骤的代码草稿 + 本次提交的目标代码」组装到临时项目目录，用子进程 `import` 目标模块逐条执行断言（默认 10s 超时；拦截外部进程/网络/动态执行与危险系统调用）；后续步骤的测试跑在你自己写的前置模块上（未完成或未写过的模块用参考实现补齐），14 个模块共 80 条断言
 - **没有 XP / 段位 / 闯关**：完成一步 = 该步隐藏测试全部通过（收尾步骤读完即可）后点「完成这一步」解锁下一步；支持「预览全部步骤」与重置项目进度；项目进度、代码草稿、八股掌握度存本机 `localStorage`
 - **导出可运行项目**：`POST /api/project/export` 把当前已完成的模块打包成 `mini-lank.zip`（未完成模块由参考实现补齐，`PROGRESS.md` 标注「你的实现 / 参考实现补齐」），解压后 `python run.py --demo` 离线跑通「计算 → 写文件 → 读回 → 回答」
@@ -711,7 +712,7 @@ LANK 是一个**学习项目**——目标是亲手实现一个带 ReAct 框架�
 2. **按下方「代码阅读路线」读源码**——入口 `__main__.py` → `cli.py` → `agent/loop.py` 三步走
 3. **对照 git 提交历史学习演进**——每个 commit 对应一个功能或修复，看一个功能如何从无到有、又如何被审查修复（commit message 都写明了原因）
 4. **动手改**：照 `tools/plan_tools.py` 模板添加一个新工具、改 `agent/prompts.py` 提示词观察行为变化、给记忆检索换一种算法
-5. **跑测试**：`python -m unittest discover -s tests`——136 个冒烟测试离线可验证（零 API 依赖），改代码后先跑测试再验证
+5. **跑测试**：`python -m unittest discover -s tests`——136 个冒烟测试离线可验证（零 API 依赖，含脚手架 / 失败提示检查），改代码后先跑测试再验证
 6. **开学习网页**：`lank web` 从「搭建路线」开始，照着项目蓝图用 15 步搭一个 mini-lank（读施工说明 → 看位置图 → 补全代码过隐藏测试 → 导出 zip 跑通 `python run.py --demo`），再去资料库/实验室/求职指南查漏补缺
 
 ### 实际踩过的几个坑（都值得研究）

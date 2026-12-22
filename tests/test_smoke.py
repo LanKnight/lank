@@ -4119,6 +4119,15 @@ class TestCourse(unittest.TestCase):
         wrong = c.run_exercise("ex-config", "def load_config(overrides=None, env=None):" + chr(10) + "    return {}")
         self.assertFalse(wrong["passed"])
         self.assertTrue(any(not r["ok"] for r in wrong["results"]))
+        # 脚手架与失败提示：每个 starter 都有分步 TODO，每条隐藏测试都有失败提示，失败时随结果回传
+        for eid, ex in exs.items():
+            self.assertIn("TODO", ex["starter_code"], eid)
+            self.assertTrue(ex["hints"], eid)
+            for t in ex["tests"]:
+                self.assertTrue((t.get("hint") or "").strip(), (eid, t["name"]))
+        failed_rows = [r for r in wrong["results"] if not r["ok"]]
+        self.assertTrue(failed_rows and all(r.get("hint") for r in failed_rows), failed_rows)
+        self.assertTrue(all(r.get("hint") == "" for r in wrong["results"] if r["ok"]))
         syntax = c.run_exercise("ex-config", "def broken(:")
         self.assertFalse(syntax["passed"])
         self.assertIn("代码运行失败", syntax["error"])

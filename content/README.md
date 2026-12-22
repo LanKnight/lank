@@ -114,10 +114,11 @@ content/
     - `diagram` / `extra_diagrams`：对应 `web/diagrams.js` 的 16 种可视化类型
     - `quiz_ids`：只作为该步「面试怎么问」的参考题（不影响完成条件）；15 步恰好覆盖全部 59 道题且互不重复
 - `exercises.json`：`{exercise_id: {id, title, target_file, language, prompt, starter_code, tests[], hints[], solution}}`
-  - `target_file`：目标模块在项目里的相对路径（如 `minilank/agent/loop.py`）；`starter_code` / `solution` 都是完整文件内容
-  - `tests[]`：`{name, code}`（Python 断言片段；`solution` 变量即被导入的目标模块，测试也可以 `from minilank.tools import ToolRegistry` 使用项目里的其他模块）
+  - `target_file`：目标模块在项目里的相对路径（如 `minilank/agent/loop.py`）；`starter_code` / `solution` 都是完整文件内容；`starter_code` 带「第 N 步」编号 TODO 脚手架（至少含一处 `# TODO` 与 `raise NotImplementedError`）
+  - `tests[]`：`{name, code, hint}`（Python 断言片段；`solution` 变量即被导入的目标模块，测试也可以 `from minilank.tools import ToolRegistry` 使用项目里的其他模块；`hint` 是中文「怎么改」提示，测试失败时随结果回传并由页面显示）
+  - `prompt`：页面代码区上方的精简题面；`hints[]`：折叠区的复用提示
 - `project/`：mini-lank 项目骨架（`run.py`、`README.md`、`minilank/__init__.py`、`minilank/llm.py`、`minilank/prompts.py`、`minilank/tools/errors.py`、`minilank/agent/__init__.py`）；不得包含任何 `target_file`
-- `lessons/*.md`：每步施工讲义（Markdown，支持标题/列表/引用/表格/代码块/行内代码与加粗）
+- `lessons/*.md`：每步施工讲义（Markdown，支持标题/列表/引用/表格/代码块/行内代码与加粗）；统一结构：这一步做什么 → 在框架里的位置 → 规则速查 → 一步步写（含关键代码片段）→ 小例子 / 易错点 → 一句话记住（步骤页渲染时跳过一级标题，避免与页面标题重复）
 - 项目态测试（`lank/course.py`）：`run_exercise(id, code, files)` 组装「骨架 + 各练习参考实现 + 用户草稿 `files`（只允许目标文件路径）+ 本次 `code`」，子进程导入目标模块执行隐藏测试；`export_project(files)` 导出 `mini-lank.zip` 并附 `PROGRESS.md`
 - 完成逻辑（前端）：代码步骤需隐藏测试全部通过，收尾步骤读完即可；点「完成这一步」解锁下一步。进度与草稿存本机 `localStorage`（`lank.course.progress.v2`、`lank.course.drafts.v2`），八股进度与 `lank.quiz.progress.v1` 互通。
 - 新增/调整步骤时用 `lank/course.py` 的 `load_curriculum()` 校验引用完整性（阶段/题库/练习/目标文件/骨架文件/概念卡/讲义/图类型）。

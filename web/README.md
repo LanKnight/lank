@@ -13,7 +13,7 @@
 | `index.html` | 页面骨架：sticky 顶栏（品牌 + 七页导航 + GitHub/v0.3.0）、`#view` 主容器、页脚、弹窗/Toast 挂载点 |
 | `styles.css` | 纸墨风格样式（设计变量、导航、卡片、Markdown、题库、轨迹时间轴、记忆面板、评测报告、代码弹窗、响应式） |
 | `diagrams.js` | 16 个课程结构可视化（SVG / HTML）：项目骨架全貌（`project-skeleton`）、轨迹事件流（`trace-flow`）、ReAct 循环、三阶段状态机、工具循环、上下文预算、记忆分层、RAG 流水线、预算恢复、安全防线、API 韧性、评测闭环、协议地图、框架对照、全栈蓝图；支持步骤高亮与自动播放 |
-| `app.js` | 单页应用逻辑：hash 路由、轻量安全 Markdown 渲染（含表格）、项目蓝图与步骤页、**VS Code 风格代码编辑器**（Python 词法高亮、行号/当前行、minimap canvas、资源管理器、状态栏、Tab/Enter 自动缩进、Ctrl+/ 注释切换）、测试结果（带已完成模块草稿联动）、项目 zip 导出、16 图交互（步骤/播放）、源码弹窗、八股进度（localStorage）、轨迹轮询、Toast |
+| `app.js` | 单页应用逻辑：hash 路由、轻量安全 Markdown 渲染（含表格）、项目蓝图与步骤页（讲义跳过一级标题、保留首条导语）、**VS Code 风格代码编辑器**（Python 词法高亮、行号/当前行、minimap canvas、资源管理器、状态栏、Tab/Enter 自动缩进、Ctrl+/ 注释切换）、测试结果（逐条通过/未过 + 失败行下方「怎么改」提示，带已完成模块草稿联动）、项目 zip 导出、16 图交互（步骤/播放）、源码弹窗、八股进度（localStorage）、轨迹轮询、Toast |
 
 ## 代码编辑器（VS Code 风格，步骤页「动手补全代码」）
 
@@ -52,7 +52,7 @@
 | 路由 | 视图函数 | 内容 |
 |------|----------|------|
 | `#/learn` | `viewLearn` → `renderCourseMap` | **搭建路线（首页）**：项目进度（已完成 x/15 步）、继续搭建 CTA、下载项目 zip、预览全部步骤与重置；**项目蓝图**（骨架文件与 14 个待补模块，标出所属步骤与状态，点击骨架看源码、点击模块进步骤）；5 个阶段 15 步路径图（已完成/当前步骤/可开始/未解锁） |
-| `#/learn/<stepId>` | `viewStepPage` → `renderStepView` | **步骤页**：左侧「施工说明（本步产出 + 可读骨架文件 + Markdown 讲义）→ 它在项目里的位置（结构可视化，收尾步含 2 个图）→ 动手补全代码（目标文件名、隐藏测试名、提示、编辑器/运行测试/参考实现）→ 面试怎么问（折叠八股题 + 延伸）」；右侧目标卡片（目标文件、隐藏测试状态、完成这一步、下一步） |
+| `#/learn/<stepId>` | `viewStepPage` → `renderStepView` | **步骤页**：左侧「施工说明（本步产出 + 可读骨架文件 + 精简讲义：做什么 / 规则速查 / 一步步写 / 易错点）→ 它在项目里的位置（结构可视化，收尾步含 2 个图）→ 动手补全代码（精简题面、隐藏测试名、提示、带分步 TODO 的 starter、编辑器 / 运行测试 / 参考实现；失败行下方直接显示「怎么改」）→ 面试怎么问（折叠八股题 + 延伸）」；右侧目标卡片（目标文件、隐藏测试状态、完成这一步、下一步） |
 | `#/concepts`、`#/concepts/<slug>` | `viewConcepts` | 概念卡网格 / 概念卡正文（Markdown 渲染 + 关联源码弹窗 + 上一篇/下一篇） |
 | `#/quiz` | `viewQuiz` | 59 题八股自测：概念过滤、状态筛选（全部/未作答/需复习/已掌握）、展开答案与得分点/源码/来源、本机进度 |
 | `#/runs`、`#/runs/<id>` | `viewRuns` | 发起实验任务（独立工作目录、自动确认、轮询刷新）、历史 run 列表、事件时间轴（过滤、展开原始 JSON） |
@@ -69,7 +69,7 @@
 - `GET /api/runs?limit=`、`/api/runs/<id>`；`POST /api/runs/start`（后台单任务、隔离工作目录 `~/.lank/web_workspaces/<run_id>/`）
 - `GET /api/memory/explain?q=&top_k=`
 - `GET /api/eval/reports`
-- `GET /api/course`、`GET /api/course/steps/<id>`（兼容旧 `/api/course/levels/<id>`）、`GET /api/course/scaffold?path=`（骨架只读文件）、`GET /api/exercises/<id>/solution`、`POST /api/code/run`（`{exercise_id, code, files?}`：把骨架 + 参考实现 + 用户已完成步骤的草稿 + 本次代码组装到临时项目目录，子进程导入目标模块逐条执行隐藏测试；拦截外部进程/网络/动态执行与危险系统调用，超时默认 10 秒）、`POST /api/project/export`（`{files?}` → `mini-lank.zip`，未完成模块用参考实现补齐并附 `PROGRESS.md`）
+- `GET /api/course`、`GET /api/course/steps/<id>`（兼容旧 `/api/course/levels/<id>`）、`GET /api/course/scaffold?path=`（骨架只读文件）、`GET /api/exercises/<id>/solution`、`POST /api/code/run`（`{exercise_id, code, files?}`：把骨架 + 参考实现 + 用户已完成步骤的草稿 + 本次代码组装到临时项目目录，子进程导入目标模块逐条执行隐藏测试，返回 `results[] = {name, ok, detail, hint}`（失败时 `hint` 为中文修改提示）；拦截外部进程/网络/动态执行与危险系统调用，超时默认 10 秒）、`POST /api/project/export`（`{files?}` → `mini-lank.zip`，未完成模块用参考实现补齐并附 `PROGRESS.md`）
 
 > 进度与草稿：项目进度 `lank.course.progress.v2`（`{steps, code, previewAll}`）、代码草稿 `lank.course.drafts.v2`、八股掌握度 `lank.quiz.progress.v1`，均只保存在浏览器 localStorage；代码步骤「完成这一步」需隐藏测试全部通过，收尾步骤读完即可。测试与导出只带上「已完成步骤」的草稿（其余模块用参考实现补齐），保证后续步骤不会因未完成的草稿被卡住。
 

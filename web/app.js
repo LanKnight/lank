@@ -238,7 +238,7 @@ function renderMarkdown(md, opts) {
     }
 
     if (trimmed.startsWith('>')) {
-      if (opts.skipFirstH1 && !skippedMeta) {
+      if (opts.skipFirstH1 && !opts.keepFirstQuote && !skippedMeta) {
         skippedMeta = true;
         i++;
         continue;
@@ -1367,7 +1367,7 @@ function renderStepView(step, opts) {
   const baseName = exInfo ? String(exInfo.target_file || '').split('/').pop() : '';
   const codeHtml = exInfo ? `<section class="level-block" id="levelCodeBlock">
       <div class="block-head"><span class="block-no">03</span><h2>动手补全代码</h2><span class="pill mono">${escapeHtml(exInfo.target_file)}</span></div>
-      <div class="hint block-hint">在已经搭好的骨架里补全这个文件。运行测试时会把整个 mini-lank 组装到临时目录，直接导入你写的模块执行断言：其他模块优先使用你已完成步骤里的代码，没完成的用参考实现补齐。</div>
+      <div class="hint block-hint">在骨架里补全这个文件（写完删掉占位的 <code>raise NotImplementedError</code>），点「运行测试」验收：系统会把整个 mini-lank 组装到临时目录，导入你写的模块跑隐藏测试（其他模块优先用你已完成步骤的代码，没完成的用参考实现补齐）。</div>
       <div class="md code-prompt">${renderMarkdown(exInfo.prompt)}</div>
       <div class="code-criteria">
         <div class="hint" style="margin-bottom:6px">隐藏测试（全部通过才算完成这一步）：</div>
@@ -1484,7 +1484,7 @@ function renderStepView(step, opts) {
             <ul class="goal-list">${outputsHtml}</ul>
             ${readFilesHtml}
           </div>
-          <div class="md">${renderMarkdown(step.lesson_markdown, { skipFirstH1: false })}</div>
+          <div class="md">${renderMarkdown(step.lesson_markdown, { skipFirstH1: true, keepFirstQuote: true })}</div>
         </section>
         <section class="level-block" id="diagramBlock">
           <div class="block-head"><span class="block-no">02</span><h2>它在项目里的位置</h2><span class="hint">点击步骤或点「播放流程」看高亮联动</span></div>
@@ -1662,6 +1662,7 @@ function renderCodeResult(result) {
       <span class="test-mark">${r.ok ? '通过' : '未过'}</span>
       <span class="test-name">${escapeHtml(r.name)}</span>
       ${r.detail ? `<span class="test-detail">${escapeHtml(r.detail)}</span>` : ''}
+      ${(!r.ok && r.hint) ? `<span class="test-hint"><b>怎么改</b>${escapeHtml(r.hint)}</span>` : ''}
     </div>`).join('') + '</div>';
   }
   if (result.passed) {

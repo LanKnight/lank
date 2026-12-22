@@ -379,3 +379,13 @@ lank 在 **ReAct 主循环（分类→规划→逐步执行→验收审核→迭
   - 导出的 zip 解压后独立执行 `python run.py --demo` 返回 0 并写出 `notes/result.txt`（内容 14）
 - 文档同步：`README.md`、`content/README.md`、`web/README.md`、`docs/learning-roadmap.md`、`todo.md`、本节；`lankhub` 仍未改动
 
+### 2026-12-22：降低上手难度、把教学做简洁清晰（按反馈）
+
+- 反馈：第一关过不去、难度偏高；教学希望更简洁清晰。
+- 讲义重写（`content/course/lessons/01..15.md`）：统一成短结构——「这一步做什么 → 在框架里的位置 → 规则速查（表格）→ 一步步写（带关键代码片段）→ 小例子 → 易错点 → 一句话记住」；删去原讲义里大段重复的框架铺垫、源码对照清单、八股长文（页面「面试怎么问」已有）；第 1 关保留压缩版目录树与主链路图；步骤页渲染跳过讲义一级标题（`renderMarkdown(..., {skipFirstH1: true, keepFirstQuote: true})`），不再与页面大标题重复。讲义总行数 1891 → 1394，单篇字符数约减半。
+- 脚手架（`exercises.json` 的 `starter_code`）：14 个模块全部加「第 N 步」编号注释，写明每步做什么、用什么数据结构/函数；第 1 关已给出 `cfg = dict(DEFAULTS)` 这一步，其余保留 `raise NotImplementedError`；14 个 `prompt` 同步精简（规则表格 / 要点），`hints` 保持 3–5 条。
+- 失败提示（`hint`）：80 条隐藏测试逐条补中文「怎么改」提示；`lank/course.py` 的 `_build_harness` 将 hint 透传到结果，`run_exercise` 返回 `results[]={name, ok, detail, hint}`（仅失败时带 hint）；`web/app.js` 的 `renderCodeResult` 在未通过行下方显示「怎么改」徽标 + 提示文本（纸墨 + 全屏暗色两套样式），通过后不显示。
+- 其他微调：代码区上方引导语精简；`web/app.js` 的 Markdown 渲染支持 `keepFirstQuote` 选项（跳过一级标题但保留开头导语）。
+- 测试与验证：`TestCourse.test_exercise_runner` 新增断言（每个 starter 含 TODO 且有 hints、每条测试有 hint、失败结果带 hint、通过结果 hint 为空）；全量 **136 tests OK（11 skipped）**；CDP 实测第 1 关错误实现 → 5 条失败行均显示「怎么改」，参考实现 → 5/5 通过且提示消失，讲义无重复 H1。
+- 文档同步：`README.md`、`content/README.md`、`web/README.md`、`todo.md`、本节；`lankhub` 仍未改动。
+

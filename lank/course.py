@@ -635,7 +635,7 @@ def _truncate(text: str, limit: int = MAX_OUTPUT_CHARS) -> str:
 def _build_harness(module_name: str, tests: List[Dict[str, Any]]) -> str:
     """生成测试驱动脚本：按模块路径导入目标文件，逐条执行断言，最后打印 JSON 结果标记行"""
     payload = json.dumps(
-        [{"name": t.get("name", ""), "code": t.get("code", "")} for t in tests],
+        [{"name": t.get("name", ""), "code": t.get("code", ""), "hint": t.get("hint", "")} for t in tests],
         ensure_ascii=False,
     )
     return (
@@ -660,10 +660,10 @@ def _build_harness(module_name: str, tests: List[Dict[str, Any]]) -> str:
         "    try:\n"
         "        with contextlib.redirect_stdout(io.StringIO()):\n"
         "            exec(compile(t['code'], '<test>', 'exec'), ns)\n"
-        "        results.append({'name': t['name'], 'ok': True, 'detail': ''})\n"
+        "        results.append({'name': t['name'], 'ok': True, 'detail': '', 'hint': ''})\n"
         "    except BaseException as exc:\n"
         "        results.append({'name': t['name'], 'ok': False, "
-        "'detail': type(exc).__name__ + ': ' + str(exc)})\n"
+        "'detail': type(exc).__name__ + ': ' + str(exc), 'hint': t.get('hint', '')})\n"
         "sys.stdout.write('\\n' + MARKER + json.dumps({'results': results}, ensure_ascii=False) + '\\n')\n"
     )
 
@@ -771,7 +771,8 @@ def run_exercise(exercise_id: str, code: str, files: Optional[Dict[str, str]] = 
             base["error"] = "测试进程未返回结果" + (f": {_truncate(detail, 300)}" if detail else "")
             return base
         base["results"] = [
-            {"name": str(r.get("name", "")), "ok": bool(r.get("ok")), "detail": str(r.get("detail", ""))}
+            {"name": str(r.get("name", "")), "ok": bool(r.get("ok")), "detail": str(r.get("detail", "")),
+             "hint": "" if r.get("ok") else str(r.get("hint", ""))}
             for r in results if isinstance(r, dict)
         ]
         base["passed"] = bool(tests) and len(base["results"]) == len(tests) \

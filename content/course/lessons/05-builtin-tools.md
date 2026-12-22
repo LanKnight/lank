@@ -1,126 +1,88 @@
 # 内置工具与路径沙箱：算得对，也写不出去
 
-注册表已经能管理工具了，现在往里面放三个真正能用的工具：`calculator`、`read_file`、`write_file`，并且保证模型**写得进工作区、写不出工作区**。
+> 第 5 步：实现 `minilank/tools/builtin.py`——安全计算器、`read_file`、`write_file` 和路径沙箱。
 
 ## 这一步做什么
 
-- 补全 `minilank/tools/builtin.py`：
-  - `safe_path(workspace, rel_path)`：把模型给的相对路径限制在工作区内；
-  - `calculator(expression)`：不依赖 `eval` 的安全四则运算；
-  - `register_builtin_tools(registry, workspace)`：把三个工具注册进注册表（`write_file` 需要审批）。
+- `safe_path(workspace, rel_path)`：把所有路径限制在工作区内；
+- `calculator(expression)`：用 AST 做安全四则运算，绝不 `eval`；
+- `register_builtin_tools(registry, workspace)`：把三个工具注册进上一步的 `ToolRegistry`。
 
-## 在框架里的位置
+## 两个核心知识
 
-```
-cli.build_agent()
-  ├─ ToolRegistry(approval=config["approval"], confirm=confirm)
-  └─ register_builtin_tools(registry, config["workspace"])   ← 本步
-        ├─ calculator(expression)          只读，无需审批
-        ├─ read_file(path)    → safe_path → open(..., "r")  只读，无需审批
-        └─ write_file(path, content) → safe_path → 建目录 → 写文件   needs_approval=True
-```
+**路径沙箱为什么不能只用 `startswith`**：`/tmp/ws-evil/x` 以 `/tmp/ws` 开头，但它不是工作区里的文件。正确做法是先 `realpath`（展开 `..` 与符号链接），再用 `os.path.commonpath([root, target]) == root` 判断。
 
-三个工具都只通过 `registry.register(...)` 暴露，循环侧不需要认识它们。写文件时 `ToolRegistry.execute` 会先问审批策略，因此**沙箱与审批共同构成文件操作的边界**。
+**计算器为什么不能用 `eval`**：`eval("__import__('os').system('...')")` 等于把整个 Python 交给模型。改用 `ast.parse(..., mode="eval")`，只遍历白名单节点（数字常量、四则运算、一元正负）。
 
-## 核心知识一：工作区沙箱为什么难写对
+## 规则速查
 
-模型可能给出这些路径：`../../etc/passwd`、`C:/Windows/win.ini`、`/etc/passwd`、`\\server\share\x`、`sub/../ok.txt`、`link/secret.txt`（工作区里指向外面的符号链接）。如果只用字符串前缀判断（`target.startswith(workspace)`），`/tmp/ws-evil` 会骗过 `/tmp/ws` 的前缀检查；如果不解析符号链接，链接也能带你出去。
+`safe_path(workspace, rel_path)`
 
-正确做法分三步：
+| 情况 | 结果 |
+|---|---|
+| 空/纯空白、绝对路径、`C:/...` 盘符、`\` 开头 UNC | `ValueError` |
+| `..` 未越界（如 `sub/../ok.txt`） | 允许，返回规范化路径 |
+| 越界（`../outside.txt`、兄弟目录、符号链接指向外面） | `ValueError` |
+| 合法 | 返回 `realpath(join(root, rel_path))` |
 
-1. **规范化根目录**：`root = os.path.realpath(workspace)`；
-2. **拒绝明显非法输入**：空 / 纯空白、`os.path.isabs(raw)`、盘符开头 `^[A-Za-z]:`、以 `\` 开头的 UNC 路径；
-3. **规范化目标并判断包含关系**：`target = os.path.realpath(os.path.join(root, raw))`，再用 `os.path.commonpath([root, target]) == root`。
+`calculator(expression)`：允许数字常量、`+ - * / // % **`、括号、一元正负；表达式为非空字符串且长度 ≤ 100；`**` 指数绝对值 ≤ 20；其他一切（名字、调用、字符串、除零、语法错误）→ `ValueError`。
 
-`commonpath` 按路径段比较，`/tmp/ws` 与 `/tmp/ws-evil` 的公共前缀是 `/tmp`，所以不会被误判为包含；`realpath` 会把 `..` 和符号链接都展开，因此 `sub/../ok.txt` 合法，而指向工作区外的符号链接会被拦下。
+`register_builtin_tools(registry, workspace)` 按顺序注册：
 
-## 核心知识二：为什么不能用 `eval` 做计算器
+| 工具名 | 参数（string 必填） | 说明 |
+|---|---|---|
+| `calculator` | `expression` | 只读，不审批 |
+| `read_file` | `path` | 只读，不审批；不存在抛 `ToolError("not_found", ...)`，返回文本 |
+| `write_file` | `path`, `content` | `needs_approval=True`、`readonly=False`；自动建父目录，写 UTF-8，返回 `"written: <path> (<n> chars)"` |
 
-`eval("__import__('os').system('...')")` 能执行任意代码。即使加「字符白名单」，也容易有绕过。安全做法是用 `ast.parse(expression, mode="eval")` 得到语法树，**只允许四类节点**：
+## 一步步写
 
-- `ast.Expression`：入口包装；
-- `ast.Constant`：且必须是 `int` / `float` 且不是 `bool`（`True + 1` 也要拒绝）；
-- `ast.BinOp`：运算符在白名单 `+ - * / // % **` 内，递归计算左右子树；`**` 在真正计算前检查指数绝对值 `<= 20`（否则 `9 ** 9 ** 9` 能把进程算卡死）；除零统一转成 `ValueError`；
-- `ast.UnaryOp`：一元 `+ / -`。
-
-其他任何节点（名字 `Name`、调用 `Call`、属性 `Attribute`、字符串、列表……）直接 `ValueError`。再加上表达式必须是非空字符串、长度不超过 100（解析前先 `strip()`，否则带前导空格的表达式会被当成缩进错误）。
-
-## 动手之前：接口与规则
-
-### `safe_path(workspace, rel_path)`
-
-- 拒绝空 / 空白、绝对路径、盘符路径（`C:/...`、`C://...`）、以 `\` 开头的路径 → `ValueError`；
-- 合法时返回 `os.path.realpath(os.path.join(root, rel_path))`；越出工作区 → `ValueError`。
-
-### `calculator(expression)`
-
-- 支持 `+ - * / // % **`、括号、一元正负；返回 `int` 或 `float`；
-- 非字符串、空白、长度 > 100、语法错误、非法节点、除零、指数绝对值 > 20 → `ValueError`。
-
-### `register_builtin_tools(registry, workspace)`
-
-| 工具名 | 参数（全部 string 且必填） | 审批 | 行为 |
-|---|---|---|---|
-| `calculator` | `expression` | 否 | 调用 `calculator(expression)`，注册表返回 `str(结果)` |
-| `read_file` | `path` | 否 | `safe_path` 解析；文件不存在抛 `ToolError("not_found", ..., hint=...)`；成功返回文件文本 |
-| `write_file` | `path`, `content` | 是（`needs_approval=True, readonly=False`） | `safe_path` 解析；自动创建父目录；写 UTF-8 文本；返回 `"written: <path> (<n> chars)"` |
-
-三个工具都要注册参数 schema，注册顺序建议与上表一致（隐藏测试按 `["calculator", "read_file", "write_file"]` 检查）。
-
-## 实现思路
+### 1. safe_path
 
 ```python
-def register_builtin_tools(registry, workspace):
-    root = str(workspace)
-
-    def read_file(path):
-        target = safe_path(root, path)
-        if not os.path.isfile(target):
-            raise ToolError("not_found", "文件不存在: %s" % path, hint="确认工作区里的相对路径")
-        with open(target, "r", encoding="utf-8", errors="replace") as fh:
-            return fh.read()
-
-    def write_file(path, content):
-        target = safe_path(root, path)
-        parent = os.path.dirname(target)
-        if parent:
-            os.makedirs(parent, exist_ok=True)
-        with open(target, "w", encoding="utf-8") as fh:
-            fh.write(content)
-        return "written: %s (%d chars)" % (path, len(content))
-
-    registry.register("calculator", calculator, "计算四则运算表达式",
-                      {"expression": {"type": "string", "required": True}}, readonly=True)
-    registry.register("read_file", read_file, "读取工作区内的文本文件",
-                      {"path": {"type": "string", "required": True}}, readonly=True)
-    registry.register("write_file", write_file, "把文本写入工作区文件（需要审批）",
-                      {"path": {"type": "string", "required": True},
-                       "content": {"type": "string", "required": True}},
-                      needs_approval=True, readonly=False)
+root = os.path.realpath(str(workspace))
+raw = str(rel_path or "")
+if not raw.strip():
+    raise ValueError("路径为空")
+if os.path.isabs(raw) or re.match(r"^[A-Za-z]:", raw) or raw.startswith("\\"):
+    raise ValueError("不允许绝对路径、盘符或 UNC 路径")
+target = os.path.realpath(os.path.join(root, raw))
+try:
+    inside = os.path.commonpath([root, target]) == root
+except ValueError:
+    inside = False
+if not inside:
+    raise ValueError("路径越出工作区")
+return target
 ```
 
-## 常见坑
+### 2. calculator
 
-- 用字符串 `startswith` 判断越界：兄弟目录 `/tmp/ws-evil` 会漏网；
-- 先 `os.path.join` 再判断却没 `realpath`：`..` 和符号链接能逃出沙箱；
-- `calculator` 里把 `ast.Pow` 的指数检查放到计算之后：`9 ** 9 ** 9` 已经算卡了；
-- 捕获 `ZeroDivisionError` 之外还忘了 `0.0 ** -1` 也会抛除零；
-- `write_file` 没建父目录导致 `FileNotFoundError`；`write_file` 忘记 `needs_approval=True`，于是审批策略形同虚设；
-- 对 `read_file` 的越界错误直接让异常抛出——这里 `safe_path` 抛 `ValueError` 是对的，注册表会把它变成 `"error:ValueError: ..."` 观察回给模型。
+1. 校验输入：不是字符串 / 空白 / 长度 > 100 → `ValueError`
+2. `tree = ast.parse(expression.strip(), mode="eval")`（`SyntaxError` 转 `ValueError`）
+3. 递归函数 `ev(node)`，只处理 4 类节点：
+   - `Expression` → `return ev(node.body)`
+   - `Constant` → 只接受数字（排除 `bool`），否则 `ValueError`
+   - `BinOp` → `type(node.op) in _BIN_OPS` 才允许；先递归算左右；`Pow` 先检查 `abs(right) <= 20`；`try` 包住计算，把 `ZeroDivisionError` 转 `ValueError`
+   - `UnaryOp` → `type(node.op) in _UNARY_OPS` 才允许
+   - 其他节点（名字、调用、属性、字符串…）→ `ValueError`
+4. `return ev(tree)`
 
-## 面试会怎么问（八股要点）
+### 3. register_builtin_tools
 
-- **Agent 安全要考虑哪些层次？** 模型层（系统提示、把外部内容标记为不可信数据而非指令）、工具层（schema 校验、审批 fail-closed、只读/幂等、沙箱、命令白名单校验 shell 元字符）、执行环境层（低权限用户、容器/沙箱隔离 shell、网络与文件系统限制）、数据层（RAG 引用来源、敏感信息过滤）。还应主动说明：字符串级沙箱挡不住 shell 级绕过，必须靠 OS / 容器兜底。
-- **直接注入与间接注入？** 用户直接输入恶意指令是直接注入；工具返回、网页、RAG 文档里夹带指令是间接注入（间接更难防，因为模型会把它当资料）。防范：权限最小化、外部内容加不可信标记并转义、审批、不把外部内容直接拼进高权限提示词、检索与执行分离。
-- **确认门为什么必须 fail-closed？** 确认缺失、回调异常、超时都视为拒绝，宁可多问一次也不能默认执行写操作。
+1. 在函数里定义两个闭包函数：
+   - `read_file(path)`：`safe_path(root, path)` → 不是文件就 `raise ToolError("not_found", "文件不存在: %s" % path, hint="确认工作区里的相对路径")` → 读取 UTF-8 文本返回
+   - `write_file(path, content)`：`safe_path` → `os.makedirs(parent, exist_ok=True)` → 写 UTF-8 → 返回 `"written: %s (%d chars)" % (path, len(content))`
+2. `registry.register(...)` 三次，schema 形如 `{"expression": {"type": "string", "required": True}}`
 
-## 对照 lank 源码
+## 易错点
 
-- `lank/tools/file_ops.py`：`_resolve_path` 的工作区沙箱（`realpath` + 公共路径判断）、`workspace_sandbox` 配置与越界事件；
-- `lank/tools/cmd_exec.py`：命令白名单与元字符校验，理解「白名单也要检查剩余参数」；
-- `lank/agent/untrusted.py`：把工具输出包在 `<untrusted_tool_output>` 里并转义，防止工具结果被当成指令；
-- `lank/agent/interaction.py`：审批回调（Callback / Auto / Queued）与拒绝语义。
+- 用 `startswith` 判断包含关系：兄弟目录会误判，必须用 `commonpath`。
+- `ast.Pow` 不检查指数：`9 ** 9 ** 9` 会算到卡死。
+- `calculator` 的 `Constant` 忘了排除 `bool`：`True + 1` 会被算成 2。
+- 除零 `ZeroDivisionError` 没转成 `ValueError`：测试要求统一 `ValueError`。
+- `read_file` 遇到目录 / 不存在的文件：必须先判断 `os.path.isfile` 再抛 `ToolError("not_found", ...)`。
 
 ## 一句话记住
 
-**工具层两道门：门前用 schema 和审批决定「要不要做」，门后用 realpath + commonpath 保证「只能在工作区里做」；计算器用 AST，永远不用 eval。**
+**所有文件路径先 realpath 再 commonpath；所有表达式先 parse 再白名单求值。**
